@@ -397,8 +397,7 @@ static class Desktop
                 var answer = pressed == 0 ? DialogResult.No : pressed == 1 ? DialogResult.Yes : DialogResult.Cancel;
                 if (answer == DialogResult.Cancel) { e.Cancel = true; return; }
                 closing = true;
-                if (answer == DialogResult.Yes && !Native.WTSLogoffSession(IntPtr.Zero, id, false))
-                    Say("Could not sign it out (error " + Marshal.GetLastWin32Error() + "). It is still running.");
+                if (answer == DialogResult.Yes && Settings.SignOut() != 0) Say("Box was not signed out. It is still running.");
             }
             closing = true;
         };

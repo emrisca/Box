@@ -89,6 +89,22 @@ static class Settings
             if (on) k.SetValue(RunName, SoundCommand); else k.DeleteValue(RunName, false);
     }
 
+    // Signs the second desktop out. Returns 0 when done, 2 if the administrator prompt was cancelled, else 1.
+    // Another account's session needs administrator permission, so Windows refuses (error 5) and Box asks.
+    public static int SignOut()
+    {
+        uint id;
+        if (!Native.WTSGetChildSessionId(out id) || id == uint.MaxValue) return 0;
+        if (Native.WTSLogoffSession(IntPtr.Zero, id, false)) return 0;
+        if (Marshal.GetLastWin32Error() != 5) return 1;
+        try
+        {
+            using (var p = Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "admin signout on") { Verb = "runas", UseShellExecute = true }))
+            { p.WaitForExit(); return p.ExitCode == 0 ? 0 : 1; }
+        }
+        catch (System.ComponentModel.Win32Exception) { return 2; }
+    }
+
     // Runs elevated. Returns 0 when it worked.
     public static int Admin(string what, bool on)
     {
@@ -104,6 +120,7 @@ static class Settings
                     k.SetValue(HelloValue, on ? 0 : 2, RegistryValueKind.DWord);
             if (what == "account") return on ? Account.Add() : Account.Remove();
             if (what == "share") Account.Share();
+            if (what == "signout") return SignOut();
             return 0;
         }
         catch (Exception) { return 1; }
@@ -204,8 +221,8 @@ class Home
         signOut.Click += delegate
         {
             if (MessageBox.Show("Sign out of Box? Games running in it will close.", "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
-            uint id;
-            if (Native.WTSGetChildSessionId(out id) && id != uint.MaxValue) status.Text = Native.WTSLogoffSession(IntPtr.Zero, id, false) ? "Signing Box out." : "Windows could not sign it out.";
+            int result = Settings.SignOut();
+            status.Text = result == 0 ? "Signing Box out." : result == 2 ? "Cancelled. Box is still running." : "Windows could not sign it out.";
         };
         remove.Click += delegate
         {
