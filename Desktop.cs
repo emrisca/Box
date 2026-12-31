@@ -33,7 +33,7 @@ class MouseLock : IDisposable
     readonly Hook callback;   // kept in a field so it is not garbage collected while Windows holds it
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 100 };
     IntPtr hook;
-    bool locked, down;
+    bool locked, down, ctrl, alt;
 
     readonly Control area;
 
@@ -50,7 +50,7 @@ class MouseLock : IDisposable
             if (locked) Clip();   // Windows drops the clip on its own now and then
         };
         timer.Start();
-        form.Deactivate += delegate { Set(false); down = false; };
+        form.Deactivate += delegate { Set(false); down = ctrl = alt = false; };
         Set(false);
     }
 
@@ -63,7 +63,16 @@ class MouseLock : IDisposable
 
     IntPtr OnKey(int code, IntPtr message, IntPtr data)
     {
-        const int RightCtrl = 0xA3;
+        const int RightCtrl = 0xA3, LeftCtrl = 0xA2, LeftAlt = 0xA4, RightAlt = 0xA5, Escape = 0x1B;
+        if (code >= 0 && GetForegroundWindow() == form.Handle)
+        {
+            // Followed here because the RDP control takes these keys before Windows records them.
+            int key = Marshal.ReadInt32(data);
+            bool held = (message.ToInt64() & 1) == 0;
+            if (key == LeftCtrl) ctrl = held;
+            if (key == LeftAlt || key == RightAlt) alt = held;
+            if (key == Escape && held && ctrl && alt) { form.BeginInvoke(new Action(LetGo)); return (IntPtr)1; }
+        }
         if (code >= 0 && Marshal.ReadInt32(data) == RightCtrl && GetForegroundWindow() == form.Handle)
         {
             bool press = (message.ToInt64() & 1) == 0;   // WM_(SYS)KEYDOWN are even, the KEYUPs odd
@@ -74,12 +83,27 @@ class MouseLock : IDisposable
         return CallNextHookEx(hook, code, message, data);
     }
 
+    [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, int flags);
+
+    // Ctrl+Alt+Esc: give the mouse and keyboard back. Box goes behind your other windows rather than being
+    // minimised, so whatever runs inside it carries on.
+    void LetGo()
+    {
+        Set(false);
+        down = ctrl = alt = false;
+        if (form.WindowState == FormWindowState.Maximized) form.WindowState = FormWindowState.Normal;
+        SetWindowPos(form.Handle, (IntPtr)1, 0, 0, 0, 0, 0x13);   // to the bottom, same size and place
+        SetForegroundWindow(GetShellWindow());
+    }
+
     void Set(bool on)
     {
         locked = on;
         if (on) Clip(); else Cursor.Clip = Rectangle.Empty;
         form.Text = "Box  -  " + (on ? "mouse kept inside (Right Ctrl frees it)" : "Right Ctrl keeps the mouse inside")
-            + "  -  Ctrl+Alt+\\ relative mouse";
+            + "  -  Ctrl+Alt+Esc leaves Box";
     }
 
     // A tighter clip inside the window is the RDP control's own mouse capture: leave that one alone.

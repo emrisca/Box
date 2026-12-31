@@ -21,6 +21,7 @@ Buttons marked **admin** show a Windows permission prompt. Each one can be turne
 
 ## While playing
 
+- **Ctrl+Alt+Esc** (left Ctrl) gets you out: it frees the mouse, shrinks a maximized Box and puts it behind your other windows. Games inside keep running.
 - The speaker button in the title bar mutes Box without touching your other sound.
 - If the connection drops, Box says why in plain words and offers **Reconnect**.
 - Drag an edge to resize the window, or double-click the title bar to maximize it.

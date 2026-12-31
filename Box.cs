@@ -161,6 +161,7 @@ class Home
         <TextBlock TextWrapping='Wrap' Foreground='#9A9A9A' LineHeight='22'>
           Close Roblox on your main desktop first. When Box asks you to sign in, type your Windows password, not your PIN.<LineBreak/>
           <Run Foreground='#FFFFFF'>Right Ctrl</Run> keeps the mouse inside the window.<LineBreak/>
+          <Run Foreground='#FFFFFF'>Ctrl+Alt+Esc</Run> gets you out of Box, even when it fills the screen.<LineBreak/>
           <Run Foreground='#FFFFFF'>Shift Lock, then Ctrl+Alt+\</Run> lets the camera turn without hitting an edge.
         </TextBlock>
       </StackPanel>
