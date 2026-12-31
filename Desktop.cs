@@ -287,6 +287,13 @@ static class Desktop
     {
         bool enabled;
         if (!Native.WTSIsChildSessionsEnabled(out enabled) || !enabled) { Say("Open Box and turn on \"Second desktop\" first."); return; }
+        // An existing second desktop keeps its account, so switching needs a sign out first.
+        string running = Account.SessionUser(), wanted = Account.InUse ? Account.Name : Environment.UserName;
+        if (running != "" && !running.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+        {
+            Say("Box is still signed in as " + running + ". Use \"Sign out Box\" on the start screen, then start it again.");
+            return;
+        }
         Application.EnableVisualStyles();
         Application.EnableVisualStyles();
         var form = new BoxForm { Text = "Box", Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), ClientSize = new Size(1280, 720), FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterScreen };
@@ -326,9 +333,10 @@ static class Desktop
                 client.AdvancedSettings9.EnableCredSspSupport = true;
                 client.AdvancedSettings9.SmartSizing = true;   // scales the picture until the resolution has caught up
                 string account, password;
-                if (Settings.Recall(out account, out password))
+                if (Account.InUse) { client.UserName = Account.Name; client.Domain = Environment.MachineName; }
+                if (Settings.Recall(out account, out password) && account.Equals(Account.Full, StringComparison.OrdinalIgnoreCase) == Account.InUse)
                 {
-                    client.UserName = account;
+                    if (!Account.InUse) client.UserName = account;
                     client.AdvancedSettings9.ClearTextPassword = password;
                     Log("using the saved password");
                 }
@@ -337,7 +345,13 @@ static class Desktop
                 ((IMsRdpExtendedSettings)rdp.Ocx).set_Property("ConnectToChildSession", ref yes);
                 // Relative mouse: the game gets movement instead of positions, so turning never stops at an edge.
                 ((IMsRdpExtendedSettings)rdp.Ocx).set_Property("AllowRelativeMouseMode", ref yes);
-                ComEventsHelper.Combine(rdp.Ocx, Events, OnLoginComplete, new Action(delegate { Log("signed in"); signedIn = true; fit.Start(); }));
+                ComEventsHelper.Combine(rdp.Ocx, Events, OnLoginComplete, new Action(delegate
+                {
+                    Log("signed in"); signedIn = true; fit.Start();
+                    string who = Account.SessionUser();
+                    if (Account.InUse && who != "" && !who.Equals(Account.Name, StringComparison.OrdinalIgnoreCase))
+                        form.BeginInvoke(new Action(delegate { Choose(form, "Signed in as " + who, "Box asked for " + Account.Name + " but Windows signed in your own account.", "OK"); }));
+                }));
                 ComEventsHelper.Combine(rdp.Ocx, Events, OnDisconnected, new Action<int>(delegate(int reason)
                 {
                     int extended = (int)client.ExtendedDisconnectReason;

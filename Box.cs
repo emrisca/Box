@@ -56,7 +56,10 @@ static class Settings
         }
     }
 
-    public static void Forget() { Registry.CurrentUser.DeleteSubKeyTree(Saved, false); }
+    public static void Forget()
+    {
+        using (var k = Registry.CurrentUser.CreateSubKey(Saved)) { k.DeleteValue("Password", false); k.DeleteValue("Account", false); }
+    }
 
     public static bool Recall(out string account, out string password)
     {
@@ -99,6 +102,8 @@ static class Settings
             if (what == "password")
                 using (var k = Registry.LocalMachine.OpenSubKey(Hello, true))
                     k.SetValue(HelloValue, on ? 0 : 2, RegistryValueKind.DWord);
+            if (what == "account") return on ? Account.Add() : Account.Remove();
+            if (what == "share") Account.Share();
             return 0;
         }
         catch (Exception) { return 1; }
@@ -107,7 +112,7 @@ static class Settings
 
 class Home
 {
-    const string Xaml = @"
+    public const string Xaml = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Title='Box' Width='640' SizeToContent='Height' ResizeMode='CanMinimize' WindowStyle='None' WindowStartupLocation='CenterScreen'
         Background='#000000' Foreground='#FFFFFF' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='14' UseLayoutRounding='True'>
@@ -227,8 +232,7 @@ class Home
             try
             {
                 using (var p = Process.Start(new ProcessStartInfo(exe, "admin " + what + " " + (on ? "on" : "off")) { Verb = "runas", UseShellExecute = true }))
-                { p.WaitForExit(); ok = p.ExitCode == 0; }
-                said = ok ? "Done." : "Windows refused that change.";
+                { p.WaitForExit(); ok = p.ExitCode == 0; said = ok ? "Done." : p.ExitCode == 2 ? "Cancelled. Nothing was changed." : "Windows refused that change."; }
             }
             catch (System.ComponentModel.Win32Exception) { said = "Cancelled. Nothing was changed."; }
             window.Dispatcher.BeginInvoke(new Action(delegate
@@ -236,6 +240,7 @@ class Home
                 if (ok && then != null) then();
                 if (ok && what == "smooth") said = "Done. Sign out of Box and start it again to see the change.";
                 if (ok && what == "password" && on) said = "Done. Now lock your PC (Win+L) and sign in once with your password.";
+                if (ok && what == "account" && on) said = "Account ready. Sign out of Box if it is running, then Start Box. Install Roblox inside it the first time.";
                 busy = false; drawn = ""; status.Text = said; Refresh();
             }));
         });
@@ -248,7 +253,9 @@ class Home
         bool desktop = Settings.Desktop, smooth = Settings.Smooth, password = Settings.Password, sound = Settings.Sound, hello = Settings.HasHello, saved = Settings.Remembered;
         start.IsEnabled = desktop && !busy; signOut.Visibility = running ? Visibility.Visible : Visibility.Collapsed; remove.IsEnabled = !busy;
         Indicate(desktop, smooth, sound, hello && !password, running);
-        string now = "" + saved + desktop + smooth + password + sound + hello + busy;
+        string account = Account.Name;
+        bool separate = Account.InUse, current = account == null || Account.CopyIsCurrent;
+        string now = "" + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -260,6 +267,29 @@ class Home
             password, password ? "Require Hello" : "Allow", true, delegate { Elevate("password", !password, null); });
         Row("Remember password", "Optional. Box signs in for you. Saves your Windows password on this PC.", saved, saved ? "Forget" : "Save password", false,
             delegate { if (saved) { Settings.Forget(); drawn = ""; status.Text = "Saved password removed."; Refresh(); } else AskPassword(); });
+        Row("Second account", account == null ? "Optional. Box gets its own Windows account, files and sign-ins."
+                : !current ? "Box was updated. The copy " + account + " uses needs updating too."
+                : separate ? "Box signs in as " + account + ". Right-click to remove the account." : account + " exists. Box signs in as you. Right-click to remove it.",
+            separate, account == null ? "Set up" : !current ? "Update" : separate ? "Use mine" : "Use it", account == null || !current,
+            delegate
+            {
+                if (account == null) Elevate("account", true, delegate { Account.Use(true); });
+                else if (!current) Elevate("share", true, null);
+                else { Account.Use(!separate); drawn = ""; status.Text = "Sign out of Box before starting it again."; Refresh(); }
+            });
+        if (account != null)
+        {
+            var menu = new ContextMenu();
+            var item = new MenuItem { Header = "Remove " + account + " and its files", Foreground = Brushes.Black };
+            item.Click += delegate
+            {
+                if (Account.SessionUser().Equals(account, StringComparison.OrdinalIgnoreCase)) { status.Text = "Sign out of Box first."; return; }
+                if (MessageBox.Show("Delete the account " + account + " and everything in it? This cannot be undone.", "Box", MessageBoxButton.OKCancel) == MessageBoxResult.OK)
+                    Elevate("account", false, delegate { Account.Use(false); });
+            };
+            menu.Items.Add(item);
+            ((FrameworkElement)rows.Children[rows.Children.Count - 1]).ContextMenu = menu;
+        }
         Row("Faster sound", "Starts a small helper each time Box signs in.", sound, sound ? "Turn off" : "Turn on", false,
             delegate { Settings.SetSound(!sound); drawn = ""; status.Text = sound ? "Sound helper off." : "Done. It starts at the next Box sign in."; Refresh(); });
     }
@@ -312,7 +342,7 @@ class Home
         ask.Owner = window;
         ask.Resources.Add(typeof(Button), window.Resources[typeof(Button)]);
         var account = (TextBox)ask.FindName("Account"); var secret = (PasswordBox)ask.FindName("Secret");
-        account.Text = Settings.AccountName;
+        account.Text = Account.InUse ? Account.Full : Settings.AccountName;
         ((Border)ask.FindName("Frame")).MouseLeftButtonDown += delegate(object s, System.Windows.Input.MouseButtonEventArgs e) { if (e.OriginalSource is Border) ask.DragMove(); };
         ((Button)ask.FindName("Save")).Click += delegate
         {

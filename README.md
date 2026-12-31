@@ -17,6 +17,8 @@ You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 
 **Remember password** is optional. It saves your Windows password on your PC, encrypted for your account, so Box doesn't have to ask. Programs running as you could still decrypt it.
 
+**Second account** is optional. Box creates a standard Windows account with its own files and sign-ins, and you install your games again inside it. It keeps a copy of Box in `C:\ProgramData\Box` for that account. Right-click the row to remove the account and its files. This is separation, not a security boundary. It is new and has not been tested on many PCs.
+
 Buttons marked **admin** show a Windows permission prompt. Each one can be turned off again, and **Undo all setup** turns off everything except the password sign-in switch, which has its own button.
 
 ## While playing

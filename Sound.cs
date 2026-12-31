@@ -101,6 +101,8 @@ static class Sound
             var only = new PipeSecurity();   // this account, and never over the network
             only.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
             only.AddAccessRule(new PipeAccessRule(me, PipeAccessRights.FullControl, AccessControlType.Allow));
+            var other = Account.InUse ? Account.Sid(Account.Name) : null;   // the second account's helper may connect too
+            if (other != null) only.AddAccessRule(new PipeAccessRule(other, PipeAccessRights.ReadWrite, AccessControlType.Allow));
             var mute = new System.Threading.Timer(delegate { try { ApplyMute(); } catch (Exception e) { log("mute failed: " + e.Message); } }, null, 0, 1000);
             while (true)
             {
