@@ -25,9 +25,9 @@ Buttons marked **admin** show a Windows permission prompt. Each one can be turne
 
 ## While playing
 
-- **Ctrl+Alt+Esc** (left Ctrl) gets you out: it frees the mouse, shrinks a maximized Box and puts it behind your other windows. Games inside keep running.
+- **Ctrl+Alt+Esc** (left Ctrl) gets you out: it frees the mouse and puts Box behind your other windows. Games inside keep running.
 - The speaker button in the title bar mutes Box without touching your other sound.
-- If the connection drops, Box says why in plain words and offers **Reconnect**.
+- If the connection drops, Box says why in plain words and offers **Reconnect**. If Windows' remote display driver crashes, Box reconnects by itself.
 - Drag an edge to resize the window, or double-click the title bar to maximize it.
 - Close Roblox on your main desktop first.
 - **Right Ctrl** keeps the mouse inside the window. Press it again to let go.

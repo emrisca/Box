@@ -88,12 +88,12 @@ class MouseLock : IDisposable
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, int flags);
 
     // Ctrl+Alt+Esc: give the mouse and keyboard back. Box goes behind your other windows rather than being
-    // minimised, so whatever runs inside it carries on.
+    // minimised, so whatever runs inside it carries on. Its size stays, so the second desktop sees no change.
     void LetGo()
     {
+        Desktop.Log("left Box with Ctrl+Alt+Esc");
         Set(false);
         down = ctrl = alt = false;
-        if (form.WindowState == FormWindowState.Maximized) form.WindowState = FormWindowState.Normal;
         SetWindowPos(form.Handle, (IntPtr)1, 0, 0, 0, 0, 0x13);   // to the bottom, same size and place
         SetForegroundWindow(GetShellWindow());
     }
@@ -224,7 +224,7 @@ static class Desktop
         picture.BringToFront();   // so it fills what the bar leaves
     }
 
-    static void Log(string text)
+    public static void Log(string text)
     {
         try { File.AppendAllText(Path.Combine(Application.StartupPath, "Box.log"), DateTime.Now.ToString("s") + " " + text + Environment.NewLine); }
         catch (IOException) { }
@@ -304,6 +304,7 @@ static class Desktop
 
         AddBar(form, rdp);
         bool closing = false, signedIn = false;
+        DateTime recovered = DateTime.MinValue;   // last automatic reconnect
         // Once the window has stopped changing size, give the second desktop the same resolution.
         var fit = new System.Windows.Forms.Timer { Interval = 400 };
         Size sent = new Size(1280, 720);
@@ -317,6 +318,7 @@ static class Desktop
                 dynamic client = rdp.Ocx;
                 client.UpdateSessionDisplaySettings((uint)size.Width, (uint)size.Height, (uint)size.Width, (uint)size.Height, 0u, 100u, 100u);
                 sent = size;
+                Log("resolution " + size.Width + "x" + size.Height);
             }
             catch (Exception e) { Log("resolution stays, picture is scaled: " + e.Message); }
         };
@@ -359,26 +361,28 @@ static class Desktop
                     if (closing) return;
                     string title, text;
                     Explain(reason, extended, signedIn, out title, out text);
+                    // 3/17 is what follows a crash of Windows' remote display driver (RdpIdd). The second desktop is
+                    // still running, so go straight back, unless it happened less than a minute ago.
+                    bool recover = signedIn && reason == 3 && extended == 17 && DateTime.Now - recovered > TimeSpan.FromMinutes(1);
                     signedIn = false;
                     // Not from inside the event: the control is still busy with it.
                     form.BeginInvoke(new Action(delegate
                     {
-                        if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
-                        if (Choose(form, title, text, "Reconnect", "Close") == 0)
+                        if (recover) recovered = DateTime.Now;
+                        else
                         {
-                            try
-                            {
-                                sent = new Size(rdp.Width & ~1, rdp.Height);
-                                client.DesktopWidth = sent.Width;
-                                client.DesktopHeight = sent.Height;
-                                Log("reconnecting");
-                                client.Connect();
-                                return;
-                            }
-                            catch (Exception e) { Log("could not reconnect: " + e); Say("Could not reconnect: " + e.Message); }
+                            if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
+                            if (Choose(form, title, text, "Reconnect", "Close") != 0) { closing = true; form.Close(); return; }
                         }
-                        closing = true;   // nothing left to ask about
-                        form.Close();
+                        try
+                        {
+                            sent = new Size(rdp.Width & ~1, rdp.Height);
+                            client.DesktopWidth = sent.Width;
+                            client.DesktopHeight = sent.Height;
+                            Log(recover ? "reconnecting by itself" : "reconnecting");
+                            client.Connect();
+                        }
+                        catch (Exception e) { Log("could not reconnect: " + e); Say("Could not reconnect: " + e.Message); closing = true; form.Close(); }
                     }));
                 }));
                 Sound.Receive(Log);
