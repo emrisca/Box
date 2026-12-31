@@ -46,7 +46,7 @@ jobs:
           $zip = "dist\Box-$env:GITHUB_REF_NAME.zip"
           Compress-Archive -Path Box.exe, README.md, LICENSE, screenshot.png -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  $(Split-Path $zip -Leaf)" | Set-Content "$zip.sha256"
+          "$hash  $(Split-Path $zip -Leaf)`n" | Set-Content "$zip.sha256" -NoNewline
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: startsWith(github.ref, 'refs/tags/')
