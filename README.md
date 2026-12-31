@@ -13,7 +13,7 @@ You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 1. Download this repo and double-click `build.cmd`. It makes `Box.exe` with the compiler that already ships with Windows.
 2. Put the folder somewhere permanent, then open `Box.exe`.
 3. Turn on **Second desktop**. The other switches are optional.
-4. Click **Start Box**. If Windows asks you to sign in, use your password, not your PIN.
+4. When the light at the top turns green, click **Start Box**. If Windows asks you to sign in, use your password, not your PIN.
 
 Buttons marked **admin** show a Windows permission prompt. Each one can be turned off again, and **Undo all setup** turns off everything except the password sign-in switch, which has its own button.
 
@@ -33,3 +33,7 @@ Buttons marked **admin** show a Windows permission prompt. Each one can be turne
 ## Thanks
 
 [second-seat](https://github.com/cziberpv/second-seat) worked out much of how child sessions behave. Box is separate code and is not affiliated with Roblox or Microsoft.
+
+## License
+
+[MIT](LICENSE)

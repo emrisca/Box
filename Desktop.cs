@@ -35,9 +35,12 @@ class MouseLock : IDisposable
     IntPtr hook;
     bool locked, down;
 
-    public MouseLock(Form form)
+    readonly Control area;
+
+    public MouseLock(Form form, Control area)
     {
         this.form = form;
+        this.area = area;
         callback = OnKey;
         Install();
         timer.Tick += delegate
@@ -82,7 +85,7 @@ class MouseLock : IDisposable
     // A tighter clip inside the window is the RDP control's own mouse capture: leave that one alone.
     void Clip()
     {
-        Rectangle window = form.RectangleToScreen(form.ClientRectangle);
+        Rectangle window = area.RectangleToScreen(area.ClientRectangle);
         if (!window.Contains(Cursor.Clip)) Cursor.Clip = window;
     }
 
@@ -94,16 +97,57 @@ class MouseLock : IDisposable
     }
 }
 
+// A borderless window that can still be minimised from the taskbar.
+class BoxForm : Form
+{
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x20000; return p; } }   // WS_MINIMIZEBOX
+}
+
 static class Desktop
 {
     // The control reports connection changes only as COM events (IMsTscAxEvents).
     static readonly Guid Events = new Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6");
     const int OnLoginComplete = 3, OnDisconnected = 4;
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
     static void Say(string text) { MessageBox.Show(text, "Box"); }
-    public static void Dark(IntPtr window) { int yes = 1; DwmSetWindowAttribute(window, 20, ref yes, 4); }   // dark title bar
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
+
+    static void Drag(Form form, Control handle)
+    {
+        handle.MouseDown += delegate(object s, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            ReleaseCapture(); SendMessage(form.Handle, 0xA1, (IntPtr)2, IntPtr.Zero);   // as if the title bar was grabbed
+        };
+    }
+
+    static Button BarButton(string glyph, string name, Color hover, EventHandler click)
+    {
+        var button = new Button { Text = glyph, AccessibleName = name, Dock = DockStyle.Right, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe MDL2 Assets", 8), TabStop = false };
+        button.FlatAppearance.BorderSize = 0; button.FlatAppearance.MouseOverBackColor = hover;
+        button.Click += click;
+        return button;
+    }
+
+    // The custom title bar: drag it to move, with minimise and close on the right.
+    static void AddBar(Form form, Control picture)
+    {
+        float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
+        int height = (int)(36 * scale);
+        var bar = new Panel { Dock = DockStyle.Top, Height = height, BackColor = Color.FromArgb(12, 12, 12), ForeColor = Color.White };
+        var title = new Label { Dock = DockStyle.Fill, Text = form.Text, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0), ForeColor = Color.FromArgb(154, 154, 154), Font = new Font("Segoe UI", 9) };
+        form.TextChanged += delegate { title.Text = form.Text; };
+        Drag(form, title);
+        var min = BarButton("\uE921", "Minimize", Color.FromArgb(40, 40, 40), delegate { form.WindowState = FormWindowState.Minimized; });
+        var close = BarButton("\uE8BB", "Close", Color.FromArgb(196, 43, 28), delegate { form.Close(); });
+        min.Width = close.Width = (int)(46 * scale);
+        bar.Controls.Add(title); bar.Controls.Add(min); bar.Controls.Add(close);
+        form.ClientSize = new Size(1280, 720 + height);
+        form.Controls.Add(bar);
+        picture.BringToFront();   // so it fills what the bar leaves
+    }
 
     static void Log(string text)
     {
@@ -114,8 +158,8 @@ static class Desktop
 
     static DialogResult AskClose(Form owner)
     {
-        var ask = new Form { Text = "Close Box", ClientSize = new Size(420, 140), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, BackColor = Color.Black, ForeColor = Color.White, Font = new Font("Segoe UI", 10) };
+        var ask = new Form { Text = "Close Box", ClientSize = new Size(420, 140), FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterParent,
+            ShowInTaskbar = false, BackColor = Color.Black, ForeColor = Color.White, Font = new Font("Segoe UI", 10) };
         ask.Controls.Add(new Label { Text = "Keep your games running in the background?", Location = new Point(20, 22), AutoSize = true });
         string[] names = { "Keep running", "Sign out", "Cancel" };
         DialogResult[] results = { DialogResult.No, DialogResult.Yes, DialogResult.Cancel };
@@ -127,7 +171,8 @@ static class Desktop
             if (i == 2) ask.CancelButton = button;
             ask.Controls.Add(button);
         }
-        ask.HandleCreated += delegate { Dark(ask.Handle); };
+        ask.Paint += delegate(object s, PaintEventArgs e) { e.Graphics.DrawRectangle(Pens.DimGray, 0, 0, ask.Width - 1, ask.Height - 1); };
+        Drag(ask, ask);
         using (ask) return ask.ShowDialog(owner);
     }
 
@@ -153,13 +198,13 @@ static class Desktop
         if (!Native.WTSIsChildSessionsEnabled(out enabled) || !enabled) { Say("Open Box and turn on \"Second desktop\" first."); return; }
         Application.EnableVisualStyles();
         Application.EnableVisualStyles();
-        var form = new Form { Text = "Box", Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), ClientSize = new Size(1280, 720), FormBorderStyle = FormBorderStyle.FixedSingle, MaximizeBox = false };
+        var form = new BoxForm { Text = "Box", Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), ClientSize = new Size(1280, 720), FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterScreen };
         var rdp = new Rdp { Dock = DockStyle.Fill };
         ((System.ComponentModel.ISupportInitialize)rdp).BeginInit();
         form.Controls.Add(rdp);
         ((System.ComponentModel.ISupportInitialize)rdp).EndInit();
 
-        Dark(form.Handle);
+        AddBar(form, rdp);
         bool closing = false;
         form.Shown += delegate
         {
@@ -206,7 +251,7 @@ static class Desktop
             }
             closing = true;
         };
-        using (new MouseLock(form)) Application.Run(form);
+        using (new MouseLock(form, rdp)) Application.Run(form);
         Sound.MuteOthers(false);
     }
 }

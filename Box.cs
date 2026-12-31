@@ -71,15 +71,15 @@ class Home
 {
     const string Xaml = @"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        Title='Box' Width='640' SizeToContent='Height' ResizeMode='CanMinimize' WindowStartupLocation='CenterScreen'
+        Title='Box' Width='640' SizeToContent='Height' ResizeMode='CanMinimize' WindowStyle='None' WindowStartupLocation='CenterScreen'
         Background='#000000' Foreground='#FFFFFF' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='14' UseLayoutRounding='True'>
   <Window.Resources>
     <Style TargetType='Button'>
       <Setter Property='Foreground' Value='#FFFFFF'/><Setter Property='Background' Value='#000000'/><Setter Property='BorderBrush' Value='#333333'/>
-      <Setter Property='Padding' Value='14,8'/><Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='Padding' Value='14,8'/><Setter Property='BorderThickness' Value='1'/><Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Template'><Setter.Value>
         <ControlTemplate TargetType='Button'>
-          <Border x:Name='b' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='8' Padding='{TemplateBinding Padding}'>
+          <Border x:Name='b' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='8' Padding='{TemplateBinding Padding}'>
             <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
           </Border>
           <ControlTemplate.Triggers>
@@ -91,7 +91,14 @@ class Home
       </Setter.Value></Setter>
     </Style>
   </Window.Resources>
-  <StackPanel Margin='32,28,32,24'>
+  <Border BorderBrush='#262626' BorderThickness='1'>
+  <StackPanel>
+  <DockPanel x:Name='Bar' Height='36' Background='#0C0C0C'>
+    <Button x:Name='Close' AutomationProperties.Name='Close' DockPanel.Dock='Right' Content='&#xE8BB;' FontFamily='Segoe MDL2 Assets' FontSize='10' Width='46' Padding='0' BorderThickness='0' Background='#0C0C0C' ToolTip='Close'/>
+    <Button x:Name='Minimize' AutomationProperties.Name='Minimize' DockPanel.Dock='Right' Content='&#xE921;' FontFamily='Segoe MDL2 Assets' FontSize='10' Width='46' Padding='0' BorderThickness='0' Background='#0C0C0C' ToolTip='Minimize'/>
+    <TextBlock Text='Box' Margin='14,0,0,0' VerticalAlignment='Center' FontSize='12' Foreground='#9A9A9A'/>
+  </DockPanel>
+  <StackPanel Margin='32,24,32,24'>
     <StackPanel Orientation='Horizontal'>
       <Image x:Name='Mark' Width='40' Height='40' Margin='0,0,14,0'/>
       <StackPanel>
@@ -99,7 +106,16 @@ class Home
         <TextBlock Text='A second desktop in a window. Play in it, click out to get back.' Foreground='#9A9A9A'/>
       </StackPanel>
     </StackPanel>
-    <TextBlock Text='Set up' FontSize='16' FontWeight='SemiBold' Margin='0,26,0,8'/>
+    <Border BorderBrush='#262626' BorderThickness='1' CornerRadius='12' Padding='16,14' Margin='0,22,0,0'>
+      <DockPanel>
+        <Ellipse x:Name='Light' Width='12' Height='12' Margin='0,0,14,0' VerticalAlignment='Center'/>
+        <StackPanel>
+          <TextBlock x:Name='Ready' FontSize='16' FontWeight='SemiBold'/>
+          <TextBlock x:Name='Why' Foreground='#9A9A9A' TextWrapping='Wrap'/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <TextBlock Text='Set up' FontSize='16' FontWeight='SemiBold' Margin='0,22,0,8'/>
     <StackPanel x:Name='Rows'/>
     <Border BorderBrush='#262626' BorderThickness='0,1,0,0' Padding='0,16,0,0'>
       <StackPanel>
@@ -118,6 +134,8 @@ class Home
       <Button x:Name='SignOut' Content='Sign out Box' DockPanel.Dock='Right' Margin='0,0,10,0'/>
     </DockPanel>
   </StackPanel>
+  </StackPanel>
+  </Border>
 </Window>";
 
     readonly Window window = (Window)XamlReader.Parse(Xaml);
@@ -134,7 +152,9 @@ class Home
         var icon = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName);
         var image = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
         ((Image)window.FindName("Mark")).Source = image; window.Icon = image;
-        window.SourceInitialized += delegate { Desktop.Dark(new System.Windows.Interop.WindowInteropHelper(window).Handle); };
+        ((DockPanel)window.FindName("Bar")).MouseLeftButtonDown += delegate { window.DragMove(); };
+        ((Button)window.FindName("Close")).Click += delegate { window.Close(); };
+        ((Button)window.FindName("Minimize")).Click += delegate { window.WindowState = WindowState.Minimized; };
 
         start.Click += delegate { Process.Start(Process.GetCurrentProcess().MainModule.FileName, "open"); status.Text = "Opening Box. Sign in if Windows asks."; };
         signOut.Click += delegate
@@ -188,6 +208,7 @@ class Home
         bool running = Native.WTSGetChildSessionId(out id) && id != uint.MaxValue;
         bool desktop = Settings.Desktop, smooth = Settings.Smooth, password = Settings.Password, sound = Settings.Sound, hello = Settings.HasHello;
         start.IsEnabled = desktop && !busy; signOut.Visibility = running ? Visibility.Visible : Visibility.Collapsed; remove.IsEnabled = !busy;
+        Indicate(desktop, smooth, sound, hello && !password, running);
         string now = "" + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
@@ -200,6 +221,28 @@ class Home
             password, password ? "Require Hello" : "Allow", true, delegate { Elevate("password", !password, null); });
         Row("Faster sound", "Starts a small helper each time Box signs in.", sound, sound ? "Turn off" : "Turn on", false,
             delegate { Settings.SetSound(!sound); drawn = ""; status.Text = sound ? "Sound helper off." : "Done. It starts at the next Box sign in."; Refresh(); });
+    }
+
+    static bool RobloxHere()
+    {
+        int here = Process.GetCurrentProcess().SessionId;
+        foreach (var p in Process.GetProcessesByName("RobloxPlayerBeta")) if (p.SessionId == here) return true;
+        return false;
+    }
+
+    // The light at the top: green means Start Box should work, amber means something is in the way.
+    void Indicate(bool desktop, bool smooth, bool sound, bool passwordBlocked, bool running)
+    {
+        string head = "Ready to go", why = smooth && sound ? "Everything is switched on." : "Works now. Optional and off: "
+            + (smooth ? "faster sound" : sound ? "smooth picture" : "smooth picture, faster sound") + ".";
+        bool good = false;
+        if (!desktop) { head = "Not ready yet"; why = "Turn on Second desktop below."; }
+        else if (RobloxHere()) { head = "Close Roblox first"; why = "Roblox is open on this desktop. Close it before you start it in Box."; }
+        else if (passwordBlocked) { head = "Sign-in may fail"; why = "Windows Hello only is on. If Box rejects your password, use Allow under Password sign-in."; }
+        else { good = true; if (running) { head = "Box is running"; why = "Start Box brings you back to it."; } }
+        ((TextBlock)window.FindName("Ready")).Text = head;
+        ((TextBlock)window.FindName("Why")).Text = why;
+        ((System.Windows.Shapes.Ellipse)window.FindName("Light")).Fill = new SolidColorBrush(good ? Color.FromRgb(0x3D, 0xDC, 0x84) : Color.FromRgb(0xFF, 0xB0, 0x20));
     }
 
     void Row(string title, string text, bool on, string action, bool admin, Action click)
