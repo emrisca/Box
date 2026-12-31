@@ -88,16 +88,20 @@ static class Sound
     }
 
     // ------------------------------------------------------------ player on the main desktop
+    static bool connected, listening;
+    public static bool Silenced;   // the Mute button: everything Box plays
+
     public static void Receive(Action<string> log)
     {
+        if (listening) return;
+        listening = true;
         new Thread(delegate()
         {
             var me = WindowsIdentity.GetCurrent().User;
             var only = new PipeSecurity();   // this account, and never over the network
             only.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
             only.AddAccessRule(new PipeAccessRule(me, PipeAccessRights.FullControl, AccessControlType.Allow));
-            bool connected = false;
-            var mute = new System.Threading.Timer(delegate { try { MuteOthers(connected); } catch (Exception e) { log("mute failed: " + e.Message); } }, null, 0, 1000);
+            var mute = new System.Threading.Timer(delegate { try { ApplyMute(); } catch (Exception e) { log("mute failed: " + e.Message); } }, null, 0, 1000);
             while (true)
             {
                 try
@@ -108,7 +112,7 @@ static class Sound
                         log("sound helper connected");
                         connected = true;
                         try { Play(pipe); }
-                        finally { connected = false; MuteOthers(false); log("sound helper gone"); }
+                        finally { connected = false; ApplyMute(); log("sound helper gone"); }
                     }
                 }
                 catch (Exception e) { log("sound: " + e.Message); Thread.Sleep(1000); }
@@ -150,9 +154,10 @@ static class Sound
         render.ReleaseBuffer((uint)frames, bytes == null ? 2 : 0);   // 2 = silence
     }
 
-    // Mutes (or unmutes) every sound of this program except the relay's own: that is Remote Desktop's copy.
-    // Windows remembers this in the volume mixer, so it is set again each second and undone on exit.
-    public static void MuteOthers(bool mute)
+    // Sets which of this program's sounds are muted: all of them if Silenced, otherwise only Remote Desktop's
+    // copy while the helper is connected. Windows remembers this in the volume mixer, so it is set again each
+    // second and undone on exit.
+    public static void ApplyMute()
     {
         object o; Guid iid = typeof(IAudioSessionManager2).GUID; Speakers().Activate(ref iid, 23, IntPtr.Zero, out o);
         IAudioSessionEnumerator all; ((IAudioSessionManager2)o).GetSessionEnumerator(out all);
@@ -164,8 +169,9 @@ static class Sound
             var control = (IAudioSessionControl2)session;
             uint pid; control.GetProcessId(out pid);
             string id; control.GetSessionIdentifier(out id);
-            if (pid != me || id.IndexOf(Ours.ToString(), StringComparison.OrdinalIgnoreCase) >= 0) continue;
-            Guid context = Guid.Empty; ((ISimpleAudioVolume)session).SetMute(mute, ref context);
+            if (pid != me) continue;
+            bool relay = id.IndexOf(Ours.ToString(), StringComparison.OrdinalIgnoreCase) >= 0;
+            Guid context = Guid.Empty; ((ISimpleAudioVolume)session).SetMute(Silenced || (connected && !relay), ref context);
         }
     }
 

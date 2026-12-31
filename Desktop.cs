@@ -169,6 +169,7 @@ static class Desktop
     {
         float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
         int height = (int)(36 * scale);
+        var tip = new ToolTip();
         var bar = new Panel { Dock = DockStyle.Top, Height = height, BackColor = Color.FromArgb(12, 12, 12), ForeColor = Color.White };
         var title = new Label { Dock = DockStyle.Fill, Text = form.Text, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0), ForeColor = Color.FromArgb(154, 154, 154), Font = new Font("Segoe UI", 9) };
         form.TextChanged += delegate { title.Text = form.Text; };
@@ -177,8 +178,20 @@ static class Desktop
         form.Resize += delegate { max.Text = form.WindowState == FormWindowState.Maximized ? "\uE923" : "\uE922"; };
         var min = BarButton("\uE921", "Minimize", Color.FromArgb(40, 40, 40), delegate { form.WindowState = FormWindowState.Minimized; });
         var close = BarButton("\uE8BB", "Close", Color.FromArgb(196, 43, 28), delegate { form.Close(); });
+        Button mute = null;
+        mute = BarButton("\uE767", "Mute", Color.FromArgb(40, 40, 40), delegate
+        {
+            Sound.Silenced = !Sound.Silenced;
+            mute.Text = Sound.Silenced ? "\uE74F" : "\uE767";
+            mute.AccessibleName = Sound.Silenced ? "Unmute" : "Mute";
+            mute.ForeColor = Sound.Silenced ? Color.FromArgb(255, 176, 32) : Color.White;
+            tip.SetToolTip(mute, mute.AccessibleName + " Box");
+            try { Sound.ApplyMute(); } catch (Exception e) { Log("mute failed: " + e.Message); }
+        });
+        tip.SetToolTip(mute, "Mute Box");
+        mute.Width = (int)(46 * scale);
         min.Width = max.Width = close.Width = (int)(46 * scale);
-        bar.Controls.Add(title); bar.Controls.Add(min); bar.Controls.Add(max); bar.Controls.Add(close);
+        bar.Controls.Add(title); bar.Controls.Add(mute); bar.Controls.Add(min); bar.Controls.Add(max); bar.Controls.Add(close);
         form.BackColor = bar.BackColor;
         form.Padding = new Padding(BoxForm.Grip);
         form.ClientSize = new Size(1280 + 2 * BoxForm.Grip, 720 + height + 2 * BoxForm.Grip);
@@ -194,24 +207,40 @@ static class Desktop
         catch (UnauthorizedAccessException) { }
     }
 
-    static DialogResult AskClose(Form owner)
+    // Box's own dark dialog. Returns which button was pressed; the first is the default, the last is Escape.
+    static int Choose(Form owner, string title, string text, params string[] names)
     {
-        var ask = new Form { Text = "Close Box", ClientSize = new Size(420, 140), FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterParent,
+        float scale; using (var g = owner.CreateGraphics()) scale = g.DpiX / 96;
+        Func<int, int> px = delegate(int v) { return (int)(v * scale); };
+        var ask = new Form { Text = title, ClientSize = new Size(px(440), px(190)), FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterParent,
             ShowInTaskbar = false, BackColor = Color.Black, ForeColor = Color.White, Font = new Font("Segoe UI", 10) };
-        ask.Controls.Add(new Label { Text = "Keep your games running in the background?", Location = new Point(20, 22), AutoSize = true });
-        string[] names = { "Keep running", "Sign out", "Cancel" };
-        DialogResult[] results = { DialogResult.No, DialogResult.Yes, DialogResult.Cancel };
-        for (int i = 0; i < 3; i++)
+        ask.Controls.Add(new Label { Text = title, Location = new Point(px(20), px(18)), AutoSize = true, Font = new Font("Segoe UI Semibold", 13) });
+        ask.Controls.Add(new Label { Text = text, Location = new Point(px(20), px(54)), Size = new Size(px(400), px(72)), ForeColor = Color.FromArgb(154, 154, 154) });
+        int chosen = names.Length - 1;
+        for (int i = 0; i < names.Length; i++)
         {
-            var button = new Button { Text = names[i], DialogResult = results[i], Location = new Point(20 + i * 130, 82), Size = new Size(120, 36), FlatStyle = FlatStyle.Flat };
+            int index = i;
+            var button = new Button { Text = names[i], Location = new Point(px(20 + i * 136), px(136)), Size = new Size(px(128), px(36)), FlatStyle = FlatStyle.Flat };
             button.FlatAppearance.BorderColor = Color.FromArgb(60, 60, 60);
+            button.Click += delegate { chosen = index; ask.Close(); };
             if (i == 0) { button.BackColor = Color.White; button.ForeColor = Color.Black; ask.AcceptButton = button; }
-            if (i == 2) ask.CancelButton = button;
+            if (i == names.Length - 1) ask.CancelButton = button;
             ask.Controls.Add(button);
         }
         ask.Paint += delegate(object s, PaintEventArgs e) { e.Graphics.DrawRectangle(Pens.DimGray, 0, 0, ask.Width - 1, ask.Height - 1); };
         Drag(ask, ask);
-        using (ask) return ask.ShowDialog(owner);
+        using (ask) ask.ShowDialog(owner);
+        return chosen;
+    }
+
+    // What a lost connection means, in words. The codes are Remote Desktop's.
+    static void Explain(int reason, int extended, bool signedIn, out string title, out string text)
+    {
+        if (extended == 12 || extended == 2) { title = "Box was signed out"; text = "The second desktop was signed out, so anything running in it has closed."; }
+        else if (extended == 5) { title = "Box was opened elsewhere"; text = "Another connection took over the second desktop."; }
+        else if (!signedIn) { title = "Box did not sign in"; text = "Check the password (not your PIN). If it changed, use Forget on the start screen and save it again."; }
+        else { title = "Connection lost"; text = "The second desktop is usually still running. Reconnect to get back to it."; }
+        text += "  (code " + reason + "/" + extended + ")";
     }
 
     public static int Open()
@@ -288,12 +317,31 @@ static class Desktop
                 ComEventsHelper.Combine(rdp.Ocx, Events, OnDisconnected, new Action<int>(delegate(int reason)
                 {
                     int extended = (int)client.ExtendedDisconnectReason;
-                    string text = "Disconnected (reason " + reason + ", extended " + extended + ").";
-                    Log(text);
+                    Log("Disconnected (reason " + reason + ", extended " + extended + ").");
                     if (closing) return;
-                    closing = true;   // lost on its own, so there is nothing to ask when the window closes
+                    string title, text;
+                    Explain(reason, extended, signedIn, out title, out text);
+                    signedIn = false;
                     // Not from inside the event: the control is still busy with it.
-                    form.BeginInvoke(new Action(delegate { Say(text); form.Close(); }));
+                    form.BeginInvoke(new Action(delegate
+                    {
+                        if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
+                        if (Choose(form, title, text, "Reconnect", "Close") == 0)
+                        {
+                            try
+                            {
+                                sent = new Size(rdp.Width & ~1, rdp.Height);
+                                client.DesktopWidth = sent.Width;
+                                client.DesktopHeight = sent.Height;
+                                Log("reconnecting");
+                                client.Connect();
+                                return;
+                            }
+                            catch (Exception e) { Log("could not reconnect: " + e); Say("Could not reconnect: " + e.Message); }
+                        }
+                        closing = true;   // nothing left to ask about
+                        form.Close();
+                    }));
                 }));
                 Sound.Receive(Log);
                 Log("connecting");
@@ -307,7 +355,8 @@ static class Desktop
             // Ask only when the user closes the window, never while Windows is shutting down.
             if (!closing && e.CloseReason == CloseReason.UserClosing && Native.WTSGetChildSessionId(out id) && id != uint.MaxValue)
             {
-                var answer = AskClose(form);
+                int pressed = Choose(form, "Close Box", "Keep your games running in the background?", "Keep running", "Sign out", "Cancel");
+                var answer = pressed == 0 ? DialogResult.No : pressed == 1 ? DialogResult.Yes : DialogResult.Cancel;
                 if (answer == DialogResult.Cancel) { e.Cancel = true; return; }
                 closing = true;
                 if (answer == DialogResult.Yes && !Native.WTSLogoffSession(IntPtr.Zero, id, false))
@@ -316,6 +365,6 @@ static class Desktop
             closing = true;
         };
         using (new MouseLock(form, rdp)) Application.Run(form);
-        Sound.MuteOthers(false);
+        Sound.Silenced = false; Sound.ApplyMute();   // Windows would remember a mute
     }
 }
