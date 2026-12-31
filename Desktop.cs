@@ -228,6 +228,7 @@ static class Desktop
                     string text = "Disconnected (reason " + reason + ", extended " + extended + ").";
                     Log(text);
                     if (closing) return;
+                    closing = true;   // lost on its own, so there is nothing to ask when the window closes
                     // Not from inside the event: the control is still busy with it.
                     form.BeginInvoke(new Action(delegate { Say(text); form.Close(); }));
                 }));
@@ -241,7 +242,7 @@ static class Desktop
         {
             uint id;
             // Ask only when the user closes the window, never while Windows is shutting down.
-            if (e.CloseReason == CloseReason.UserClosing && Native.WTSGetChildSessionId(out id) && id != uint.MaxValue)
+            if (!closing && e.CloseReason == CloseReason.UserClosing && Native.WTSGetChildSessionId(out id) && id != uint.MaxValue)
             {
                 var answer = AskClose(form);
                 if (answer == DialogResult.Cancel) { e.Cancel = true; return; }
