@@ -1,0 +1,82 @@
+# Every push and pull request is built. Pushing a tag like v0.1.0 also publishes a release.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['**.md', 'screenshot.png', LICENSE]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        shell: cmd
+        run: call build.cmd
+
+      # "sound auto" does nothing outside a second desktop, so this only proves the program loads and runs.
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process .\Box.exe -ArgumentList 'sound', 'auto' -PassThru
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'Box.exe did not exit' }
+          if ($p.ExitCode -ne 0) { throw "Box.exe exited with $($p.ExitCode)" }
+
+      - name: Package
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = (Get-Item .\Box.exe).VersionInfo.ProductVersion
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $version in Version.cs" }
+          New-Item -ItemType Directory dist | Out-Null
+          $zip = "dist\Box-$env:GITHUB_REF_NAME.zip"
+          Compress-Archive -Path Box.exe, README.md, LICENSE, screenshot.png -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path $zip -Leaf)" | Set-Content "$zip.sha256"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  # A separate job, so only this step can write to the repository.
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          Download the zip, extract it to a folder you will keep, and run `Box.exe`.
+
+          Box.exe is not signed, so Windows may warn about an unknown publisher. If you would rather not trust a download, build it from source with `build.cmd`.
+
+          Needs Windows 11. Only tested on Windows 11 Pro 25H2.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Box $GITHUB_REF_NAME" --notes-file notes.md

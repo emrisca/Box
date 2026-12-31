@@ -10,8 +10,8 @@ I built it to run Roblox next to whatever else I'm doing. It uses a Windows feat
 
 You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 
-1. Download this repo and double-click `build.cmd`. It makes `Box.exe` with the compiler that already ships with Windows.
-2. Put the folder somewhere permanent, then open `Box.exe`.
+1. Download the zip from the [latest release](https://github.com/emrisca/Box/releases/latest) and extract it to a folder you will keep. Or build it yourself: download this repo and double-click `build.cmd`, which uses the compiler that ships with Windows.
+2. Open `Box.exe`. It is not signed, so Windows may warn you the first time.
 3. Turn on **Second desktop**. The other switches are optional.
 4. When the light at the top turns green, click **Start Box**. If Windows asks you to sign in, use your password, not your PIN.
 
@@ -34,7 +34,7 @@ Buttons marked **admin** show a Windows permission prompt. Each one can be turne
 ## What doesn't work yet
 
 - Turning by holding right click stops at the edge of the window.
-- Box is not a security boundary. The second desktop uses your account, your files and your network.
+- Box is not a security boundary. Unless you set up a second account, the second desktop uses your account and your files. It always shares your PC and network.
 - Your startup programs may open a second time inside it.
 - Roblox ran fine for me, but an update could change that. Box does not hide from anti-cheat and never will. Use it at your own risk.
 
