@@ -267,6 +267,14 @@ static class Desktop
         text += "  (code " + reason + "/" + extended + ")";
     }
 
+    // The second desktop never renders more than 1920x1080; a bigger window shows it scaled up. More pixels mean
+    // more work for the game and for Remote Desktop's video encoder, and the frame rate pays for it.
+    static Size Capped(Size window)
+    {
+        double scale = Math.Min(1, Math.Min(1920.0 / window.Width, 1080.0 / window.Height));
+        return new Size((int)(window.Width * scale) & ~1, (int)(window.Height * scale));
+    }
+
     public static int Open()
     {
         bool first;
@@ -311,7 +319,7 @@ static class Desktop
         fit.Tick += delegate
         {
             fit.Stop();
-            var size = new Size(rdp.Width & ~1, rdp.Height);
+            var size = Capped(rdp.Size);
             if (!signedIn || form.WindowState == FormWindowState.Minimized || size == sent) return;
             try
             {
@@ -376,7 +384,7 @@ static class Desktop
                         }
                         try
                         {
-                            sent = new Size(rdp.Width & ~1, rdp.Height);
+                            sent = Capped(rdp.Size);
                             client.DesktopWidth = sent.Width;
                             client.DesktopHeight = sent.Height;
                             Log(recover ? "reconnecting by itself" : "reconnecting");
