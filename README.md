@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner.png" alt="Box: a second desktop in a window" width="100%"></p>
+
 # Box
 
 A second Windows desktop that lives in a window. Run a game in it, click out to get back to your own desktop.
