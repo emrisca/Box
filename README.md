@@ -15,6 +15,8 @@ You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 3. Turn on **Second desktop**. The other switches are optional.
 4. When the light at the top turns green, click **Start Box**. If Windows asks you to sign in, use your password, not your PIN.
 
+**Remember password** is optional. It saves your Windows password on your PC, encrypted for your account, so Box doesn't have to ask. Programs running as you could still decrypt it.
+
 Buttons marked **admin** show a Windows permission prompt. Each one can be turned off again, and **Undo all setup** turns off everything except the password sign-in switch, which has its own button.
 
 ## While playing

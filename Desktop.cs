@@ -272,6 +272,13 @@ static class Desktop
                 client.ColorDepth = 32;
                 client.AdvancedSettings9.EnableCredSspSupport = true;
                 client.AdvancedSettings9.SmartSizing = true;   // scales the picture until the resolution has caught up
+                string account, password;
+                if (Settings.Recall(out account, out password))
+                {
+                    client.UserName = account;
+                    client.AdvancedSettings9.ClearTextPassword = password;
+                    Log("using the saved password");
+                }
                 client.SecuredSettings2.KeyboardHookMode = 1;   // Windows key combinations go to the second desktop
                 object yes = true;
                 ((IMsRdpExtendedSettings)rdp.Ocx).set_Property("ConnectToChildSession", ref yes);

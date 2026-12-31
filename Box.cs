@@ -6,6 +6,8 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -40,6 +42,42 @@ static class Settings
     public static bool Smooth { get { return Equals(Read(Registry.LocalMachine, Stations, Frame), 15); } }
     public static bool HasHello { get { return Read(Registry.LocalMachine, Hello, HelloValue) != null; } }
     public static bool Password { get { return !Equals(Read(Registry.LocalMachine, Hello, HelloValue), 2); } }
+    // Optional: the Windows password, so Box can sign in without asking. Encrypted by Windows (DPAPI) for this
+    // account only, under HKCU\Software\Box. Programs running as this user could decrypt it.
+    const string Saved = @"Software\Box";
+    public static bool Remembered { get { return Read(Registry.CurrentUser, Saved, "Password") != null; } }
+
+    public static void Remember(string account, string password)
+    {
+        using (var k = Registry.CurrentUser.CreateSubKey(Saved))
+        {
+            k.SetValue("Account", account);
+            k.SetValue("Password", ProtectedData.Protect(Encoding.UTF8.GetBytes(password), null, DataProtectionScope.CurrentUser), RegistryValueKind.Binary);
+        }
+    }
+
+    public static void Forget() { Registry.CurrentUser.DeleteSubKeyTree(Saved, false); }
+
+    public static bool Recall(out string account, out string password)
+    {
+        account = Read(Registry.CurrentUser, Saved, "Account") as string; password = null;
+        var sealedBytes = Read(Registry.CurrentUser, Saved, "Password") as byte[];
+        if (account == null || sealedBytes == null) return false;
+        try { password = Encoding.UTF8.GetString(ProtectedData.Unprotect(sealedBytes, null, DataProtectionScope.CurrentUser)); return true; }
+        catch (CryptographicException) { return false; }
+    }
+
+    // The name Windows expects: the Microsoft account if there is one, otherwise the local one.
+    public static string AccountName
+    {
+        get
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\IdentityCRL\UserExtendedProperties"))
+                if (k != null) foreach (var name in k.GetSubKeyNames()) if (name.Contains("@")) return "MicrosoftAccount\\" + name;
+            return Environment.MachineName + "\\" + Environment.UserName;
+        }
+    }
+
     public static bool Sound { get { return Equals(Read(Registry.CurrentUser, Run, RunName), SoundCommand); } }
 
     public static void SetSound(bool on)
@@ -165,8 +203,8 @@ class Home
         };
         remove.Click += delegate
         {
-            if (MessageBox.Show("Turn off the second desktop, smooth picture and sound helper?\n\nThe password sign-in switch stays as it is; use its own button.", "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
-            Elevate("all", false, delegate { Settings.SetSound(false); });
+            if (MessageBox.Show("Turn off the second desktop, smooth picture and sound helper, and forget any saved password?\n\nThe password sign-in switch stays as it is; use its own button.", "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+            Elevate("all", false, delegate { Settings.SetSound(false); Settings.Forget(); });
         };
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -206,10 +244,10 @@ class Home
     {
         uint id;
         bool running = Native.WTSGetChildSessionId(out id) && id != uint.MaxValue;
-        bool desktop = Settings.Desktop, smooth = Settings.Smooth, password = Settings.Password, sound = Settings.Sound, hello = Settings.HasHello;
+        bool desktop = Settings.Desktop, smooth = Settings.Smooth, password = Settings.Password, sound = Settings.Sound, hello = Settings.HasHello, saved = Settings.Remembered;
         start.IsEnabled = desktop && !busy; signOut.Visibility = running ? Visibility.Visible : Visibility.Collapsed; remove.IsEnabled = !busy;
         Indicate(desktop, smooth, sound, hello && !password, running);
-        string now = "" + desktop + smooth + password + sound + hello + busy;
+        string now = "" + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -219,6 +257,8 @@ class Home
             delegate { Elevate("smooth", !smooth, null); });
         if (hello) Row("Password sign-in", "Needed with a Microsoft account if Box keeps rejecting your password. Turns off \"Windows Hello only\".",
             password, password ? "Require Hello" : "Allow", true, delegate { Elevate("password", !password, null); });
+        Row("Remember password", "Optional. Box signs in for you. Saves your Windows password on this PC.", saved, saved ? "Forget" : "Save password", false,
+            delegate { if (saved) { Settings.Forget(); drawn = ""; status.Text = "Saved password removed."; Refresh(); } else AskPassword(); });
         Row("Faster sound", "Starts a small helper each time Box signs in.", sound, sound ? "Turn off" : "Turn on", false,
             delegate { Settings.SetSound(!sound); drawn = ""; status.Text = sound ? "Sound helper off." : "Done. It starts at the next Box sign in."; Refresh(); });
     }
@@ -243,6 +283,46 @@ class Home
         ((TextBlock)window.FindName("Ready")).Text = head;
         ((TextBlock)window.FindName("Why")).Text = why;
         ((System.Windows.Shapes.Ellipse)window.FindName("Light")).Fill = new SolidColorBrush(good ? Color.FromRgb(0x3D, 0xDC, 0x84) : Color.FromRgb(0xFF, 0xB0, 0x20));
+    }
+
+    // Asks for the password in Box's own dark window. It goes straight into Settings.Remember.
+    void AskPassword()
+    {
+        var ask = (Window)XamlReader.Parse(@"
+<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        Title='Save password' Width='460' SizeToContent='Height' WindowStyle='None' ResizeMode='NoResize' WindowStartupLocation='CenterOwner'
+        ShowInTaskbar='False' Background='#000000' Foreground='#FFFFFF' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='14'>
+  <Border x:Name='Frame' BorderBrush='#333333' BorderThickness='1' Padding='24'>
+    <StackPanel>
+      <TextBlock Text='Save password' FontSize='18' FontWeight='SemiBold'/>
+      <TextBlock TextWrapping='Wrap' Foreground='#9A9A9A' Margin='0,6,0,16'
+        Text='Box keeps it encrypted on this PC, for your Windows account. Any program running as you could still read it, so only do this on a PC you trust.'/>
+      <TextBlock Text='Account'/>
+      <TextBox x:Name='Account' Margin='0,4,0,12' Padding='8,6' Background='#0C0C0C' Foreground='#FFFFFF' CaretBrush='#FFFFFF' BorderBrush='#333333'/>
+      <TextBlock Text='Password (not your PIN)'/>
+      <PasswordBox x:Name='Secret' Margin='0,4,0,18' Padding='8,6' Background='#0C0C0C' Foreground='#FFFFFF' CaretBrush='#FFFFFF' BorderBrush='#333333'/>
+      <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
+        <Button x:Name='Cancel' Content='Cancel' IsCancel='True' Margin='0,0,10,0'/>
+        <Button x:Name='Save' Content='Save' IsDefault='True' Background='#FFFFFF' Foreground='#000000' BorderBrush='#FFFFFF' Padding='28,8'/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>");
+        ask.Owner = window;
+        ask.Resources.Add(typeof(Button), window.Resources[typeof(Button)]);
+        var account = (TextBox)ask.FindName("Account"); var secret = (PasswordBox)ask.FindName("Secret");
+        account.Text = Settings.AccountName;
+        ((Border)ask.FindName("Frame")).MouseLeftButtonDown += delegate(object s, System.Windows.Input.MouseButtonEventArgs e) { if (e.OriginalSource is Border) ask.DragMove(); };
+        ((Button)ask.FindName("Save")).Click += delegate
+        {
+            if (account.Text.Trim() == "" || secret.Password == "") return;
+            Settings.Remember(account.Text.Trim(), secret.Password);
+            ask.DialogResult = true;
+        };
+        ask.Loaded += delegate { secret.Focus(); };
+        bool saved = ask.ShowDialog() == true;
+        secret.Clear();
+        drawn = ""; status.Text = saved ? "Password saved. It is used the next time Box connects." : "Nothing was saved."; Refresh();
     }
 
     void Row(string title, string text, bool on, string action, bool admin, Action click)
