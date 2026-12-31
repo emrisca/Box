@@ -126,14 +126,19 @@ class MouseLock : IDisposable
 class BoxForm : Form
 {
     public const int Grip = 5;
+    // The picture never grows past this: more pixels cost frame rate, in the game and in Remote Desktop's encoder.
+    public static readonly Size Largest = new Size(1920, 1080);
+    public int BarHeight;
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x30000; return p; } }   // minimise and maximise boxes
 
     public void ToggleMaximize()
     {
         var screen = Screen.FromHandle(Handle);
         var area = screen.WorkingArea;
-        area.Location = new Point(area.X - screen.Bounds.X, area.Y - screen.Bounds.Y);
-        MaximizedBounds = area;   // without this a borderless window covers the taskbar
+        // As large as the screen allows up to the limit, centred. Without this a borderless window covers the taskbar.
+        var size = new Size(Math.Min(area.Width, Largest.Width), Math.Min(area.Height, Largest.Height + BarHeight));
+        MaximizedBounds = new Rectangle(area.X - screen.Bounds.X + (area.Width - size.Width) / 2,
+            area.Y - screen.Bounds.Y + (area.Height - size.Height) / 2, size.Width, size.Height);
         WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
     }
 
@@ -220,6 +225,8 @@ static class Desktop
         form.Padding = new Padding(BoxForm.Grip);
         form.ClientSize = new Size(1280 + 2 * BoxForm.Grip, 720 + height + 2 * BoxForm.Grip);
         form.MinimumSize = new Size(640 + 2 * BoxForm.Grip, 360 + height + 2 * BoxForm.Grip);
+        form.BarHeight = height;
+        form.MaximumSize = new Size(BoxForm.Largest.Width + 2 * BoxForm.Grip, BoxForm.Largest.Height + height + 2 * BoxForm.Grip);
         form.Controls.Add(bar);
         picture.BringToFront();   // so it fills what the bar leaves
     }
@@ -267,14 +274,6 @@ static class Desktop
         text += "  (code " + reason + "/" + extended + ")";
     }
 
-    // The second desktop never renders more than 1920x1080; a bigger window shows it scaled up. More pixels mean
-    // more work for the game and for Remote Desktop's video encoder, and the frame rate pays for it.
-    static Size Capped(Size window)
-    {
-        double scale = Math.Min(1, Math.Min(1920.0 / window.Width, 1080.0 / window.Height));
-        return new Size((int)(window.Width * scale) & ~1, (int)(window.Height * scale));
-    }
-
     public static int Open()
     {
         bool first;
@@ -319,7 +318,7 @@ static class Desktop
         fit.Tick += delegate
         {
             fit.Stop();
-            var size = Capped(rdp.Size);
+            var size = new Size(rdp.Width & ~1, rdp.Height);
             if (!signedIn || form.WindowState == FormWindowState.Minimized || size == sent) return;
             try
             {
@@ -384,7 +383,7 @@ static class Desktop
                         }
                         try
                         {
-                            sent = Capped(rdp.Size);
+                            sent = new Size(rdp.Width & ~1, rdp.Height);
                             client.DesktopWidth = sent.Width;
                             client.DesktopHeight = sent.Height;
                             Log(recover ? "reconnecting by itself" : "reconnecting");

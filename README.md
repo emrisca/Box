@@ -28,7 +28,7 @@ Buttons marked **admin** show a Windows permission prompt. Each one can be turne
 - **Ctrl+Alt+Esc** (left Ctrl) gets you out: it frees the mouse and puts Box behind your other windows. Games inside keep running.
 - The speaker button in the title bar mutes Box without touching your other sound.
 - If the connection drops, Box says why in plain words and offers **Reconnect**. If Windows' remote display driver crashes, Box reconnects by itself.
-- Drag an edge to resize the window, or double-click the title bar to maximize it. The second desktop renders at 1920×1080 at most, to keep the frame rate up.
+- Drag an edge to resize the window, or double-click the title bar to maximize it. The picture goes up to 1920×1080, to keep the frame rate up.
 - Close Roblox on your main desktop first.
 - **Right Ctrl** keeps the mouse inside the window. Press it again to let go.
 - To turn the camera without hitting an edge, turn on Shift Lock, then press **Ctrl+Alt+\\**.
