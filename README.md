@@ -1,0 +1,35 @@
+# Box
+
+A second Windows desktop that lives in a window. Run a game in it, click out to get back to your own desktop.
+
+I built it to run Roblox next to whatever else I'm doing. It uses a Windows feature called child sessions, so there is no virtual machine and no driver.
+
+![Box setup screen](screenshot.png)
+
+## Get started
+
+You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
+
+1. Download this repo and double-click `build.cmd`. It makes `Box.exe` with the compiler that already ships with Windows.
+2. Put the folder somewhere permanent, then open `Box.exe`.
+3. Turn on **Second desktop**. The other switches are optional.
+4. Click **Start Box**. If Windows asks you to sign in, use your password, not your PIN.
+
+Buttons marked **admin** show a Windows permission prompt. Each one can be turned off again, and **Undo all setup** turns off everything except the password sign-in switch, which has its own button.
+
+## While playing
+
+- Close Roblox on your main desktop first.
+- **Right Ctrl** keeps the mouse inside the window. Press it again to let go.
+- To turn the camera without hitting an edge, turn on Shift Lock, then press **Ctrl+Alt+\\**.
+
+## What doesn't work yet
+
+- Turning by holding right click stops at the edge of the window.
+- Box is not a security boundary. The second desktop uses your account, your files and your network.
+- Your startup programs may open a second time inside it.
+- Roblox ran fine for me, but an update could change that. Box does not hide from anti-cheat and never will. Use it at your own risk.
+
+## Thanks
+
+[second-seat](https://github.com/cziberpv/second-seat) worked out much of how child sessions behave. Box is separate code and is not affiliated with Roblox or Microsoft.
