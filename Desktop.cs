@@ -131,15 +131,26 @@ class BoxForm : Form
     public int BarHeight;
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x30000; return p; } }   // minimise and maximise boxes
 
+    Rectangle before;   // where the window was before it was made large
+
+    // As large as the screen allows, up to the limit.
+    Size Large()
+    {
+        var area = Screen.FromHandle(Handle).WorkingArea;
+        return new Size(Math.Min(area.Width, Largest.Width + 2 * Grip), Math.Min(area.Height, Largest.Height + BarHeight + 2 * Grip));
+    }
+
+    public bool IsLarge { get { return Size == Large(); } }
+
+    // Not a Windows "maximise": the window stays an ordinary one, so dragging it around keeps its size.
     public void ToggleMaximize()
     {
-        var screen = Screen.FromHandle(Handle);
-        var area = screen.WorkingArea;
-        // As large as the screen allows up to the limit, centred. Without this a borderless window covers the taskbar.
-        var size = new Size(Math.Min(area.Width, Largest.Width), Math.Min(area.Height, Largest.Height + BarHeight));
-        MaximizedBounds = new Rectangle(area.X - screen.Bounds.X + (area.Width - size.Width) / 2,
-            area.Y - screen.Bounds.Y + (area.Height - size.Height) / 2, size.Width, size.Height);
-        WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+        if (WindowState == FormWindowState.Maximized) { WindowState = FormWindowState.Normal; return; }
+        if (IsLarge && !before.IsEmpty) { Bounds = before; return; }
+        var area = Screen.FromHandle(Handle).WorkingArea;
+        var size = Large();
+        before = Bounds;
+        Bounds = new Rectangle(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height);
     }
 
     protected override void OnResize(EventArgs e)
@@ -204,7 +215,7 @@ static class Desktop
         form.TextChanged += delegate { title.Text = form.Text; };
         Drag(form, title);
         var max = BarButton("\uE922", "Maximize", Color.FromArgb(40, 40, 40), delegate { form.ToggleMaximize(); });
-        form.Resize += delegate { max.Text = form.WindowState == FormWindowState.Maximized ? "\uE923" : "\uE922"; };
+        form.Resize += delegate { max.Text = form.WindowState == FormWindowState.Maximized || form.IsLarge ? "\uE923" : "\uE922"; };
         var min = BarButton("\uE921", "Minimize", Color.FromArgb(40, 40, 40), delegate { form.WindowState = FormWindowState.Minimized; });
         var close = BarButton("\uE8BB", "Close", Color.FromArgb(196, 43, 28), delegate { form.Close(); });
         Button mute = null;
