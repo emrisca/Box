@@ -19,6 +19,7 @@ Buttons marked **admin** show a Windows permission prompt. Each one can be turne
 
 ## While playing
 
+- Drag an edge to resize the window, or double-click the title bar to maximize it.
 - Close Roblox on your main desktop first.
 - **Right Ctrl** keeps the mouse inside the window. Press it again to let go.
 - To turn the camera without hitting an edge, turn on Shift Lock, then press **Ctrl+Alt+\\**.

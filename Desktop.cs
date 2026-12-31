@@ -97,10 +97,42 @@ class MouseLock : IDisposable
     }
 }
 
-// A borderless window that can still be minimised from the taskbar.
+// A borderless window that can still be resized, maximised and minimised. The padding around its contents
+// is the edge you drag.
 class BoxForm : Form
 {
-    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x20000; return p; } }   // WS_MINIMIZEBOX
+    public const int Grip = 5;
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x30000; return p; } }   // minimise and maximise boxes
+
+    public void ToggleMaximize()
+    {
+        var screen = Screen.FromHandle(Handle);
+        var area = screen.WorkingArea;
+        area.Location = new Point(area.X - screen.Bounds.X, area.Y - screen.Bounds.Y);
+        MaximizedBounds = area;   // without this a borderless window covers the taskbar
+        WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        Padding = new Padding(WindowState == FormWindowState.Maximized ? 0 : Grip);
+        base.OnResize(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg != 0x84 || WindowState != FormWindowState.Normal) return;   // WM_NCHITTEST
+        long at = m.LParam.ToInt64();
+        var p = PointToClient(new Point((short)(at & 0xFFFF), (short)((at >> 16) & 0xFFFF)));
+        const int corner = 16;
+        bool left = p.X < Grip, right = p.X >= ClientSize.Width - Grip, top = p.Y < Grip, bottom = p.Y >= ClientSize.Height - Grip;
+        if (!(left || right || top || bottom)) return;
+        bool nearLeft = p.X < corner, nearRight = p.X >= ClientSize.Width - corner, nearTop = p.Y < corner, nearBottom = p.Y >= ClientSize.Height - corner;
+        int hit = nearTop && nearLeft ? 13 : nearTop && nearRight ? 14 : nearBottom && nearLeft ? 16 : nearBottom && nearRight ? 17
+            : left ? 10 : right ? 11 : top ? 12 : 15;
+        m.Result = (IntPtr)hit;
+    }
 }
 
 static class Desktop
@@ -119,6 +151,7 @@ static class Desktop
         handle.MouseDown += delegate(object s, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;
+            if (e.Clicks == 2 && form is BoxForm) { ((BoxForm)form).ToggleMaximize(); return; }
             ReleaseCapture(); SendMessage(form.Handle, 0xA1, (IntPtr)2, IntPtr.Zero);   // as if the title bar was grabbed
         };
     }
@@ -132,7 +165,7 @@ static class Desktop
     }
 
     // The custom title bar: drag it to move, with minimise and close on the right.
-    static void AddBar(Form form, Control picture)
+    static void AddBar(BoxForm form, Control picture)
     {
         float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
         int height = (int)(36 * scale);
@@ -140,11 +173,16 @@ static class Desktop
         var title = new Label { Dock = DockStyle.Fill, Text = form.Text, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0), ForeColor = Color.FromArgb(154, 154, 154), Font = new Font("Segoe UI", 9) };
         form.TextChanged += delegate { title.Text = form.Text; };
         Drag(form, title);
+        var max = BarButton("\uE922", "Maximize", Color.FromArgb(40, 40, 40), delegate { form.ToggleMaximize(); });
+        form.Resize += delegate { max.Text = form.WindowState == FormWindowState.Maximized ? "\uE923" : "\uE922"; };
         var min = BarButton("\uE921", "Minimize", Color.FromArgb(40, 40, 40), delegate { form.WindowState = FormWindowState.Minimized; });
         var close = BarButton("\uE8BB", "Close", Color.FromArgb(196, 43, 28), delegate { form.Close(); });
-        min.Width = close.Width = (int)(46 * scale);
-        bar.Controls.Add(title); bar.Controls.Add(min); bar.Controls.Add(close);
-        form.ClientSize = new Size(1280, 720 + height);
+        min.Width = max.Width = close.Width = (int)(46 * scale);
+        bar.Controls.Add(title); bar.Controls.Add(min); bar.Controls.Add(max); bar.Controls.Add(close);
+        form.BackColor = bar.BackColor;
+        form.Padding = new Padding(BoxForm.Grip);
+        form.ClientSize = new Size(1280 + 2 * BoxForm.Grip, 720 + height + 2 * BoxForm.Grip);
+        form.MinimumSize = new Size(640 + 2 * BoxForm.Grip, 360 + height + 2 * BoxForm.Grip);
         form.Controls.Add(bar);
         picture.BringToFront();   // so it fills what the bar leaves
     }
@@ -205,7 +243,24 @@ static class Desktop
         ((System.ComponentModel.ISupportInitialize)rdp).EndInit();
 
         AddBar(form, rdp);
-        bool closing = false;
+        bool closing = false, signedIn = false;
+        // Once the window has stopped changing size, give the second desktop the same resolution.
+        var fit = new System.Windows.Forms.Timer { Interval = 400 };
+        Size sent = new Size(1280, 720);
+        fit.Tick += delegate
+        {
+            fit.Stop();
+            var size = new Size(rdp.Width & ~1, rdp.Height);
+            if (!signedIn || form.WindowState == FormWindowState.Minimized || size == sent) return;
+            try
+            {
+                dynamic client = rdp.Ocx;
+                client.UpdateSessionDisplaySettings((uint)size.Width, (uint)size.Height, (uint)size.Width, (uint)size.Height, 0u, 100u, 100u);
+                sent = size;
+            }
+            catch (Exception e) { Log("resolution stays, picture is scaled: " + e.Message); }
+        };
+        rdp.SizeChanged += delegate { fit.Stop(); fit.Start(); };
         form.Shown += delegate
         {
             try
@@ -216,12 +271,13 @@ static class Desktop
                 client.DesktopHeight = 720;
                 client.ColorDepth = 32;
                 client.AdvancedSettings9.EnableCredSspSupport = true;
+                client.AdvancedSettings9.SmartSizing = true;   // scales the picture until the resolution has caught up
                 client.SecuredSettings2.KeyboardHookMode = 1;   // Windows key combinations go to the second desktop
                 object yes = true;
                 ((IMsRdpExtendedSettings)rdp.Ocx).set_Property("ConnectToChildSession", ref yes);
                 // Relative mouse: the game gets movement instead of positions, so turning never stops at an edge.
                 ((IMsRdpExtendedSettings)rdp.Ocx).set_Property("AllowRelativeMouseMode", ref yes);
-                ComEventsHelper.Combine(rdp.Ocx, Events, OnLoginComplete, new Action(delegate { Log("signed in"); }));
+                ComEventsHelper.Combine(rdp.Ocx, Events, OnLoginComplete, new Action(delegate { Log("signed in"); signedIn = true; fit.Start(); }));
                 ComEventsHelper.Combine(rdp.Ocx, Events, OnDisconnected, new Action<int>(delegate(int reason)
                 {
                     int extended = (int)client.ExtendedDisconnectReason;
