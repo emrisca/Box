@@ -57,6 +57,7 @@ static partial class Desk
         var front = GetForegroundWindow();
         foreach (var w in Windows())
         {
+            if (!Real(w)) continue;   // tooltips and other helper windows
             int id; GetWindowThreadProcessId(w, out id);
             string program = "?";
             try { program = Process.GetProcessById(id).ProcessName; } catch (ArgumentException) { }
@@ -76,7 +77,7 @@ static partial class Desk
         if (what == "focus")
         {
             if (IsIconic(w)) ShowWindow(w, 9);
-            keybd_event(0x12, 0, 0, IntPtr.Zero); keybd_event(0x12, 0, 2, IntPtr.Zero);   // lets a background program move the focus
+            keybd_event(0xE8, 0, 0, IntPtr.Zero); keybd_event(0xE8, 0, 2, IntPtr.Zero);   // an unused key: lets a background program move the focus
             SetForegroundWindow(w);
         }
         else if (what == "close") PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero);

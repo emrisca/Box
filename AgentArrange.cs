@@ -103,7 +103,7 @@ static partial class Desk
 
     static void Front(IntPtr w)
     {
-        keybd_event(0x12, 0, 0, IntPtr.Zero); keybd_event(0x12, 0, 2, IntPtr.Zero);   // lets a background program move the focus
+        keybd_event(0xE8, 0, 0, IntPtr.Zero); keybd_event(0xE8, 0, 2, IntPtr.Zero);   // an unused key: lets a background program move the focus
         SetForegroundWindow(w);
     }
 
