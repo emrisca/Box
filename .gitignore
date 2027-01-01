@@ -12,3 +12,4 @@ tests/agent-replay/
 __pycache__/
 dist/
 notes/
+scripts/

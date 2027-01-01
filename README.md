@@ -46,6 +46,8 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 - Read a whole web page or document, including what is scrolled out of sight, and list its links.
 - Read text that is only a picture, as in games, images and videos, and click it. It uses the text recognition built into Windows, on your PC. It can misread small or unusual lettering.
 - Click words by name even when they are only a picture, and wait for words, a colour or a change to show on screen.
+- Save a task as a script and run it again in one call, with **if**, **repeat** and checks. Steps go through the same permissions and questions as single actions, and a script Box did not save asks you before its first run. Scripts live in the `scripts` folder next to Box and never hold passwords.
+- Save a picture of an icon or game piece and find, click or wait for it. It has to be the same size and the right way up.
 - Keep short notes about a program or website, and get them back when it opens it (the `notes` folder next to Box).
 - Read recent Windows notifications, if you turn on **Let agents read notifications** (off). Under your own account that includes yours.
 - Open a page and get its text.

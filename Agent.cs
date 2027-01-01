@@ -21,7 +21,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Message = System.Collections.Generic.Dictionary<string, object>;
 
-static class Agent
+static partial class Agent
 {
     public const string Hands = "Box.agent.hands", Control = "Box.agent.control";
     const int Widest = 1366;   // screenshots are scaled to this width at most, and positions are in screenshot pixels
@@ -122,6 +122,7 @@ static class Agent
     public static int Seconds(Message m)
     {
         bool run = Text(m, "action") == "run";
+        if (Text(m, "now") == "True") return 0;   // a script looking once, without waiting
         int asked = Text(m, "seconds") == "" ? (run ? 60 : 20) : Number(m, "seconds");
         return Math.Max(1, Math.Min(asked, run ? 120 : 60));
     }
@@ -241,10 +242,12 @@ static class Agent
                 Desk.Window(m, Scale()); return done;
             case "title": return new Message { { "name", Desk.TitleOf(new IntPtr(long.Parse(Text(m, "id")))) } };
             case "read_picture": return Desk.ReadPicture(m, Scale());
+            case "grab": return Desk.Crop(m, Scale());
+            case "find_pictures": return Desk.FindPictures(m, Scale());
             case "notifications": return new Message { { "ok", true }, { "text", Notices.Read(Text(m, "find")) } };
             case "arrange": return Desk.Arrange(m, Scale());
             case "wait_for":
-                if (Text(m, "color") != "" || Text(m, "seen") != "" || Text(m, "changed") == "True")
+                if (Text(m, "color") != "" || Text(m, "seen") != "" || Text(m, "png") != "" || Text(m, "changed") == "True")
                 {
                     string hit = Desk.WaitForPicture(m, Scale(), Seconds(m));
                     string told = Text(m, "changed") == "True" ? "It changed." : Text(m, "gone") == "True" ? "It is gone." : hit == "" ? "It is there." : "Seen: " + hit;
@@ -441,8 +444,10 @@ static class Agent
             Tool("screenshot", "See the Box desktop (about 1200 tokens). small: half size. changed: only what changed since the last picture. x,y,width,height: just that part. Positions for the other tools are pixels of the full picture.", "small?:boolean changed?:boolean x?:integer y?:integer width?:integer height?:integer"),
             Tool("read_screen", "List the controls in the front window by name, each with a ref for click. Cheaper than a screenshot. window: an id from list_windows, taskbar or desktop. find: only controls containing this text.", "window?:string find?:string"),
             Tool("read_text", "The whole text of the page or document in a window, including what is scrolled out of sight: use it to read web pages. find: only lines containing this; separate several with |. links: true lists the links with their addresses instead. offset continues a long page.", "window?:string find?:string links?:boolean offset?:integer"),
-            Tool("read_picture", "Read the text shown as pixels (games, images, videos, programs where read_screen finds nothing), each line with where to click it. Without window or a part it reads the window you are working in (in a browser, just the page). window: an id, taskbar or desktop; or x,y,width,height for part of the screen. Lone large digits can be missed. find: only lines containing this; separate several with |.", "window?:string x?:integer y?:integer width?:integer height?:integer find?:string"),
+            Tool("read_picture", "Read the text shown as pixels (games, images, videos, programs where read_screen finds nothing), each line with where to click it. Without window or a part it reads the window you are working in (in a browser, just the page). window: an id, taskbar or desktop; or x,y,width,height for part of the screen. Large or lone lettering can be missed in a big area: give a smaller one. pictures: saved picture names to locate instead of reading words. find: only lines containing this; separate several with |.", "window?:string x?:integer y?:integer width?:integer height?:integer find?:string pictures?:strings"),
             Tool("status", "Whether Box is running, what the user has allowed, the screen size and whether the helpers are current. Call it first, or when something is refused or missing.", ""),
+            Tool("script", "Saved scripts: run a task again in one call, with no looking in between. do: list, run (name, with: values for its {blanks}), save (name, steps, about), show or delete. Steps are those of the steps tool, plus: {action:\"if\",test:{..},then:[..],else:[..]}, {action:\"repeat\",times:5,until:{..},steps:[..]} (or while), {action:\"check\",test:{..},message:..}, {action:\"stop\"}, {action:\"run_script\",name:..}. A test is one of seen (words on screen), control (a control containing this text), window, color with x,y, picture, or number:{x,y,width,height} with at_least, at_most or is; not: true turns it round; seconds waits for it. A step with optional: true may fail; tell: true returns its text. After doing something that will come up again, save it as a script.", "do:string name?:string about?:string steps?:array with?:object"),
+            Tool("picture", "Save a small piece of the screen (an icon, a card corner, a game piece) under a name, to find later: click picture, wait_for picture, read_picture pictures: [names] lists where each shows. do: save (name, x, y, width, height), list or delete. Matching is at the same size, so it stops working if the window or zoom changes.", "do:string name?:string x?:integer y?:integer width?:integer height?:integer"),
             Tool("ask_user", "Ask the user something and wait: a choice, a code, or for them to sign in inside Box (never ask for a password). choices: buttons to offer; without them they type an answer. If there is no answer yet, call again with wait: true.", "question?:string choices?:strings wait?:boolean"),
             Tool("notes", "Your own short notes about a program or website, kept between tasks. app alone reads them; add appends one. No app lists which exist. Record what would make next time faster; never passwords or personal details. open shows the notes for what it opens.", "app?:string add?:string"),
             Tool("notifications", "Recent Windows notifications of the Box account, newest first. find filters. The user must allow it.", "find?:string"),
@@ -453,14 +458,14 @@ static class Agent
             Tool("download", "Download a web file to Downloads in one call, without a browser. It is not run. Programs and scripts need Commands and files.", "url:string name?:string"),
             Tool("apps", "Installed apps of the Box account. do: list (name filters), uninstall (a Store app or a winget id, for this account only) or install (a winget id or Store product id). Installing and removing asks the user.", "do:string name?:string"),
             Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action and that tool's own arguments, as in [{\"action\":\"click\",\"name\":\"Deal\"},{\"action\":\"wait_for\",\"seen\":\"Hit|Stand\"}]. Actions: click, drag, scroll, type, key, open, window, arrange, wait_for, read_picture, settings, set_wallpaper, download. In a game, one call can click, wait_for seen and return the new text. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
-            Tool("click", "Click a control by name (no read_screen needed; waits up to 5 seconds for it), by ref from read_screen, or a position (x and y). A name that is no control is looked for as visible text, so words in games and images can be clicked by name. button: left (default), right or middle. double: true for a double click. keys: held while clicking, such as ctrl or shift. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string name?:string window?:string ref?:string x?:integer y?:integer button?:string double?:boolean keys?:string screenshot?:boolean"),
+            Tool("click", "Click a control by name (no read_screen needed; waits up to 5 seconds for it), by ref from read_screen, or a position (x and y). A name that is no control is looked for as visible text, so words in games and images can be clicked by name. button: left (default), right or middle. double: true for a double click. keys: held while clicking, such as ctrl or shift. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string picture?:string name?:string window?:string ref?:string x?:integer y?:integer button?:string double?:boolean keys?:string screenshot?:boolean"),
             Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer note?:string screenshot?:boolean"),
             Tool("scroll", "Turn the mouse wheel over a control (name or ref) or at x,y. amount in notches, positive is up; with sideways: true, positive is right." + After, "name?:string window?:string ref?:string x?:integer y?:integer amount:integer sideways?:boolean note?:string screenshot?:boolean"),
             Tool("type", "Type text into whatever has focus in Box, or into the field given by name or ref (no click needed). clear: replace what is there. enter: press Enter after." + After, "text:string name?:string window?:string ref?:string clear?:boolean enter?:boolean note?:string screenshot?:boolean"),
             Tool("fill", "Fill in a whole form in one call. fields: objects with name (or ref) and text; each replaces what is in the field. submit: the name of a button to click afterwards.", "fields:array window?:string submit?:string screenshot?:boolean"),
             Tool("key", "Press a key or combination, such as enter, esc, ctrl+s, alt+f4 or win+r. hold: keep it down that many milliseconds (up to 10000), as for walking in a game." + After, "keys:string hold?:integer note?:string screenshot?:boolean"),
             Tool("open", "Open a program, file, folder or web address in Box. read: true also returns the text once it has loaded (find filters it), so a web page takes one call." + After, "target:string arguments?:string read?:boolean find?:string note?:string screenshot?:boolean"),
-            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. For games and pictures: seen waits for words visible on screen (several separated by |, whichever comes first) and returns the text there. It matches whole words, ignoring case and punctuation (Bet does not match Bets), and returns at once if they are already showing, so choose words that are new, color (#RRGGBB) for that colour at x,y, changed: true for anything to change in x,y,width,height. read: true returns the visible text after color or changed too. window or x,y,width,height limits where it looks. Up to 60 seconds.", "gone?:boolean loaded?:boolean window?:string text?:string seen?:string color?:string changed?:boolean read?:boolean x?:integer y?:integer width?:integer height?:integer seconds?:integer screenshot?:boolean"),
+            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. For games and pictures: seen waits for words visible on screen (several separated by |, whichever comes first) and returns the text there. It matches whole words, ignoring case and punctuation (Bet does not match Bets), and returns at once if they are already showing, so choose words that are new, color (#RRGGBB) for that colour at x,y, changed: true for anything to change in x,y,width,height. read: true returns the visible text after color or changed too. window or x,y,width,height limits where it looks. Up to 60 seconds.", "gone?:boolean loaded?:boolean picture?:string window?:string text?:string seen?:string color?:string changed?:boolean read?:boolean x?:integer y?:integer width?:integer height?:integer seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore, move (with x, y, width, height) or end (force a frozen program to quit, losing unsaved work; asks the user)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
             Tool("arrange", "Tile windows: the pointer drags each into place. windows: ids or parts of titles, in order left to right, top to bottom. layout: grid (default; 4 windows make 2x2), columns or rows. note: shown beside the pointer.", "windows:strings layout?:string note?:string screenshot?:boolean"),
@@ -600,7 +605,7 @@ static class Agent
                 return new Message { { "error", "step " + n + " needs an action: click, drag, scroll, type, key, open, window, arrange, wait_for, read_picture, settings, set_wallpaper or download" }, { "text", said.ToString() } };
             var one = new Message(step); one.Remove("screenshot"); one.Remove("brief");
             if (n < total) one["brief"] = true;
-            var answer = Ask(one);
+            var answer = Perform(one);
             // One line a step where nothing is worth saying: the advice about looking is needed once at most.
             string told = answer.ContainsKey("error") ? "ERROR " + answer["error"] : Text(answer, "text");
             if (n < total) told = told.Replace(" Windows and focus are as before, which is normal inside a page or a game; check with wait_for, read_picture or screenshot.", "");
@@ -620,13 +625,17 @@ static class Agent
         var request = arguments == null ? new Message() : new Message(arguments);
         request["action"] = name;
         var parts = name == "fill" || name == "type" ? Expand(request) : null;
-        var answer = name == "start_box" ? StartBox() : name == "steps" ? Steps(request)
+        // Steps with if, repeat and the like are run like a script.
+        var listed = name == "steps" && request.ContainsKey("steps") ? request["steps"] as System.Collections.IList : null;
+        bool branching = listed != null && System.Linq.Enumerable.Any(System.Linq.Enumerable.OfType<Message>(listed), s => " if repeat check stop run_script ".Contains(" " + Text(s, "action") + " "));
+        var answer = name == "script" ? ScriptTool(request) : name == "picture" ? PictureTool(request) : branching ? Ran("the steps", listed, null)
+            : name == "start_box" ? StartBox() : name == "steps" ? Steps(request)
             : name == "fill" && parts == null ? Error("fields must be a list of objects with name (or ref) and text")
             : parts != null && (parts.Count > 1 || name == "fill") ? Steps(new Message { { "steps", parts }, { "screenshot", Text(request, "screenshot") == "True" } })
             : name == "files" ? new Message { { "text", DropBox.List() } }
             : name == "list_recipes" ? new Message { { "text", Recipes.List() } }
             : name == "read_recipe" ? new Message { { "text", Recipes.Read(Text(request, "name")) } }
-            : Ask(request);
+            : Perform(request);
         // A filled form needs one line and what came of it, not every click and key that went into it.
         if (name == "fill" && !answer.ContainsKey("error") && parts != null)
         {
@@ -738,7 +747,7 @@ class AgentHost
         var words = new StringBuilder();
         string action = Agent.Text(request, "action");
         foreach (var pair in request)
-            words.Append(pair.Key == "content" || (pair.Key == "text" && (action == "type" || action == "write_result"))
+            if (pair.Key != "png" && pair.Key != "pictures") words.Append(pair.Key == "content" || (pair.Key == "text" && (action == "type" || action == "write_result"))
                 ? pair.Key + "=(" + ("" + pair.Value).Length + " characters) " : pair.Key + "=" + pair.Value + " ");
         if (action == "done")
         {
@@ -763,6 +772,14 @@ class AgentHost
         }
         if (Stopped) { Write("refused while stopped: " + words); return Agent.Error("The user stopped the agent in Box."); }
         if (action == "ask_user") return AskUser(request);
+        if (action == "confirm_script")
+        {
+            string what = "Run the script \"" + Agent.Text(request, "name") + "\", which Box did not save? " + Agent.Text(request, "summary");
+            Write("asking you about: " + what);
+            if (Confirm == null || !Confirm(what)) { Write("you denied it"); return Agent.Error("The user did not allow that script."); }
+            Write("you allowed it");
+            return new Message { { "ok", true } };
+        }
         if (action == "status") return Status();
         if (action == "notes")
         {

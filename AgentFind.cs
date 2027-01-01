@@ -39,6 +39,8 @@ static partial class Desk
             if (one.Count == 1) return one[0][0];
             if (one.Count > 1)
             {
+                // None is called exactly that: a button drawn as a picture may say it, and that is what was meant.
+                if (exact.Count == 0) { var drawn = Seen(name, Target(window), scale); if (drawn != "") return drawn; }
                 var said = new StringBuilder(one.Count + " controls match \"" + name + "\"; click one by ref:");
                 for (int i = 0; i < one.Count && i < 8; i++) said.Append('\n').Append(one[i][0]).Append(' ').Append(one[i][1]).Append(" \"").Append(one[i][2]).Append("\" @ ").Append(one[i][3]).Append(',').Append(one[i][4]);
                 throw new ArgumentException(said.ToString());

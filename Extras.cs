@@ -20,6 +20,8 @@ static class Extras
             if (value == "") k.DeleteValue(name, false); else k.SetValue(name, value);
     }
 
+    // Scripts Box saved or you allowed, by their content.
+    public static string TrustedScripts { get { return Get("TrustedScripts"); } set { Set("TrustedScripts", value); } }
     public static bool AgentNotices { get { return Get("AgentNotices") == "1"; } set { Set("AgentNotices", value ? "1" : ""); } }
     // The first-run guide: "" not decided yet, "off", or "on" with what has been done ("on copied shown").
     public static string Guide { get { return Get("Guide"); } set { Set("Guide", value); } }

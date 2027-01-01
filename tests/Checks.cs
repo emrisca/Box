@@ -23,6 +23,7 @@ static class Checks
         Pictures();
         Commands();
         FreshAgent();
+        ScriptsAndPictures();
         NewThings();
         Switches();
         if (Array.IndexOf(args, "--ui") >= 0)
@@ -179,6 +180,36 @@ static class Checks
         Desk.Run(new Dictionary<string, object> { { "command", "Start-Sleep 60" }, { "background", true } }, 10);
         var stopped = (string)Desk.Run(new Dictionary<string, object> { { "job", 2 }, { "stop", true } }, 10)["text"];
         Check(stopped.Contains("ended"), "it can be stopped: " + stopped);
+    }
+
+    static void ScriptsAndPictures()
+    {
+        var with = new Dictionary<string, object> { { "url", "https://example.com" }, { "n", 3 } };
+        var filled = (Dictionary<string, object>)Agent.Fill(new Dictionary<string, object> { { "target", "{url}" }, { "deep", new object[] { "{n} times" } } }, with);
+        Check((string)filled["target"] == "https://example.com" && (string)((List<object>)filled["deep"])[0] == "3 times", "a script's blanks are filled, however deep");
+        try { Agent.Fill("{missing}", with); Check(false, "a missing blank is an error"); } catch (ArgumentException e) { Check(e.Message.Contains("missing"), "a missing blank is named"); }
+        var secret = typeof(Agent).GetMethod("HoldsPassword", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<string, string, bool> holds = (name, text) => (bool)secret.Invoke(null, new object[] { new object[] { new Dictionary<string, object> { { "action", "type" }, { "name", name }, { "text", text } } } });
+        Check(holds("Password", "abc123") && holds("PIN", "1234") && !holds("Password", "{password}") && !holds("Search", "abc") && !holds("Shipping", "abc"), "passwords are never saved in a script");
+        foreach (var pair in Agent.BuiltIn)
+        {
+            var script = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(pair.Value);
+            Check(script.ContainsKey("steps") && Agent.Summary(script).Length > 10, "built-in script " + pair.Key);
+        }
+        // pictures: one shape among others, twice
+        using (var screen = new Bitmap(640, 400))
+        using (var part = new Bitmap(48, 48))
+        {
+            Action<Graphics, int, int> draw = (g, x, y) => { g.FillEllipse(Brushes.SeaGreen, x + 6, y + 6, 30, 30); g.FillRectangle(Brushes.Firebrick, x + 24, y + 24, 20, 20); };
+            using (var g = Graphics.FromImage(screen)) { g.Clear(Color.White); draw(g, 101, 53); draw(g, 407, 251); g.FillRectangle(Brushes.SeaGreen, 250, 150, 30, 30); }
+            using (var g = Graphics.FromImage(part)) { g.Clear(Color.White); draw(g, 0, 0); }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var found = Desk.Match(screen, part);
+            Check(found.Count == 2 && found.Exists(r => r.X == 101 && r.Y == 53) && found.Exists(r => r.X == 407 && r.Y == 251), "a picture is found each place it is: " + string.Join(" ", found));
+            Check(clock.ElapsedMilliseconds < 1500, "quickly: " + clock.ElapsedMilliseconds + " ms");
+            using (var g = Graphics.FromImage(part)) { g.Clear(Color.White); g.FillPolygon(Brushes.Navy, new[] { new Point(2, 46), new Point(24, 2), new Point(46, 46) }); }
+            Check(Desk.Match(screen, part).Count == 0, "and not where it is not");
+        }
     }
 
     // What a newcomer to the tools tripped on.

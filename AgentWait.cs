@@ -26,7 +26,8 @@ static partial class Desk
         string color = Agent.Text(m, "color");
         var words = Agent.Text(m, "seen").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
         string found = "";
-        if (color == "" && !changed && words.Length == 0) throw new ArgumentException("give seen, color or changed");
+        var template = Agent.Text(m, "png") == "" ? null : FromPng(Agent.Text(m, "png"));
+        if (color == "" && !changed && words.Length == 0 && template == null) throw new ArgumentException("give seen, color or changed");
         var screen = new Rectangle(System.Drawing.Point.Empty, Agent.Desktop_().Size);
         // words are looked for where read_picture would read them; colours and changes anywhere on the screen
         var part = words.Length > 0 ? Rectangle.Intersect(screen, Looking()) : screen;
@@ -44,6 +45,7 @@ static partial class Desk
         if (changed) before = Grab(part);
         var until = DateTime.Now.AddSeconds(seconds);
         string showing = "";
+        int turn = 0;
         try
         {
             do
@@ -55,17 +57,27 @@ static partial class Desk
                 else
                 {
                     bool there;
-                    if (color != "") there = Near(Pixel(at), wanted);
+                    if (template != null) { using (var now = Grab(part)) there = Match(now, template).Count > 0; }
+                    else if (color != "") there = Near(Pixel(at), wanted);
                     else
                     {
                         var lines = OnScreen(part);
                         var hit = Array.Find(words, w => Spots(lines, w).Count > 0);
+                        // then smaller pieces: one each time while there is time to wait, all of them on the last look
+                        var bands = Bands(part);
+                        bool last = gone || DateTime.Now.AddMilliseconds(600) >= until;
+                        for (int k = 0; hit == null && k < (last ? bands.Count : Math.Min(1, bands.Count)); k++)
+                        {
+                            var piece = OnScreen(bands[(turn + k) % bands.Count]);
+                            hit = Array.Find(words, w => Spots(piece, w).Count > 0);
+                        }
+                        turn++;
                         showing = string.Join(" | ", lines.ConvertAll(l => l.Text));
                         there = hit != null; found = hit == null ? "" : hit.Trim();
                     }
                     if (there != gone) return found;
                 }
-                Thread.Sleep(changed || color != "" ? 100 : 400);
+                Thread.Sleep(changed || color != "" ? 100 : template != null ? 200 : 400);
             }
             while (DateTime.Now < until);
         }

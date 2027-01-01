@@ -632,6 +632,52 @@ def newcomer(a):
     assert not a.error, said
 
 
+def scripts(a):
+    """A task saved once and run again in one call, with if, repeat, check and a blank to fill."""
+    steps = [
+        {"action": "open", "target": TARGET, "arguments": "game"},
+        {"action": "wait_for", "seen": "Quit to desktop", "seconds": 8},
+        {"action": "if", "test": {"seen": "no such words"}, "then": [{"action": "stop", "message": "wrong branch"}], "else": [{"action": "click", "name": "Start new game"}]},
+        {"action": "repeat", "times": 30, "until": {"seen": "Loading finished"}, "steps": [{"action": "wait_for", "loaded": True, "seconds": 2}]},
+        {"action": "check", "test": {"seen": "{wanted}"}, "message": "the game did not load"},
+        {"action": "stop", "message": "loaded"},
+    ]
+    said = a("script", do="save", name="start game", about="starts the test game", steps=steps)
+    assert "with: wanted" in said, said
+    assert "start game" in a("script", do="list")
+    said = a("script", do="run", name="start game", **{"with": {"wanted": "Loading finished"}})
+    assert not a.error and "loaded" in said and "wrong branch" not in said, said
+    expect("game", "started")
+    said = a("script", do="run", name="start game", **{"with": {"wanted": "never there"}})
+    assert a.error and "check at step 5 failed: the game did not load" in said, said
+    assert "never hold passwords" in a("script", do="save", name="bad", steps=[{"action": "type", "name": "Password", "text": "abc"}])
+    for line in a("list_windows").splitlines():
+        if "Box game" in line:
+            a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
+
+
+def pictures(a):
+    """A piece of the screen is saved, found again, clicked and waited for."""
+    s = a("read_screen")
+    x, y = a.at(s, "report.txt")
+    scale = float(os.environ["BENCH_SCALE"])
+    # the red square painted on the form, from the label's centre
+    rx, ry = int(x + (360 + 225 - 120) * scale), int(y + (370 + 55 - 450) * scale)
+    size = int(70 * scale)
+    said = a("picture", do="save", name="red square", x=rx - size // 2, y=ry - size // 2, width=size, height=size)
+    assert not a.error, said
+    said = a("read_picture", pictures=["red square"])
+    found = re.findall(r"red square @ (\d+),(\d+)", said)
+    assert len(found) == 1 and abs(int(found[0][0]) - rx) < 4 and abs(int(found[0][1]) - ry) < 4, said
+    said = a("wait_for", picture="red square", seconds=5)
+    assert not a.error, said
+    said = a("click", picture="red square")
+    assert not a.error, said
+    expect("canvas", "red")
+    a("picture", do="save", name="blank", x=int(x), y=int(y) - 60, width=10, height=10)
+    assert a.error, "a plain patch was accepted"
+
+
 def press(button, shots):
     """Waits for Box's Allow/Deny window on your desktop and presses one of its buttons."""
     import ctypes
@@ -688,7 +734,7 @@ def real_popups(a):
     expect("sent", "asked first")
 
 
-TASKS = [newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+TASKS = [scripts, pictures, newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 

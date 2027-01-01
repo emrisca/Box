@@ -176,6 +176,16 @@ static partial class Desk
         catch (Exception) { return whole; }
     }
 
+    // Windows can miss large lettering when it reads a big area in one go (a banner over cards), and finds it
+    // when given less at a time. Overlapping bands across the area, to look through when the whole did not have it.
+    static List<Rectangle> Bands(Rectangle part)
+    {
+        var bands = new List<Rectangle>();
+        if (part.Height < 300) return bands;
+        for (int y = part.Y; y < part.Bottom - 85; y += 85) bands.Add(new Rectangle(part.X, y, part.Width, Math.Min(170, part.Bottom - y)));
+        return bands;
+    }
+
     static List<Word> OnScreen(Rectangle part)
     {
         using (var picture = new Bitmap(part.Width, part.Height, PixelFormat.Format32bppArgb))
@@ -237,7 +247,18 @@ static partial class Desk
         using (var picture = new Bitmap(part.Width, part.Height, PixelFormat.Format32bppArgb))
         {
             using (Pointer.Aside()) using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(part.Location, System.Drawing.Point.Empty, part.Size);
-            foreach (var line in Lines(picture))
+            var lines = Lines(picture);
+            Func<Word, bool> asked = l => Array.Exists(wanted, w => l.Text.IndexOf(w.Trim(), StringComparison.OrdinalIgnoreCase) >= 0);
+            if (wanted.Length > 0 && !lines.Exists(l => asked(l)))
+                foreach (var band in Bands(part))
+                {
+                    var more = OnScreen(band).FindAll(l => asked(l));
+                    if (more.Count == 0) continue;
+                    foreach (var l in more) l.Box.Offset(-part.X, -part.Y);   // as if from the one picture
+                    lines = more;
+                    break;
+                }
+            foreach (var line in lines)
             {
                 if (wanted.Length > 0 && !Array.Exists(wanted, part1 => line.Text.IndexOf(part1.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)) continue;
                 said.Append(line.Text).Append(" @ ")
