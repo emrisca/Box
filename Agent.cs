@@ -116,17 +116,22 @@ static class Agent
 
     static void Move(Message m, string x, string y)
     {
-        if (x == "x" && Text(m, "ref") != "") { var at = Desk.Centre(Text(m, "ref")); SetCursorPos(at.X, at.Y); return; }
+        if (x == "x" && Text(m, "ref") != "") { var at = Desk.Centre(Text(m, "ref")); Pointer.Glide(at, Caption(m, "Clicking " + Desk.Name(Text(m, "ref"))), Desk.Bounds(Text(m, "ref"))); return; }
         var screen = Screen.PrimaryScreen.Bounds;
         int px = (int)Math.Round(Number(m, x) / Scale()), py = (int)Math.Round(Number(m, y) / Scale());
         if (px < 0 || py < 0 || px >= screen.Width || py >= screen.Height) throw new ArgumentException("that position is outside the screen");
-        SetCursorPos(px, py);
+        string what = Text(m, "action") == "scroll" ? "Scrolling" : Text(m, "action") == "drag" ? "Dragging" : "Clicking";
+        Pointer.Glide(new Point(px, py), Caption(m, what), Rectangle.Empty);
     }
+
+    // The agent's own note if it gave one, so you can see why as well as what.
+    static string Caption(Message m, string otherwise) { return Text(m, "note") != "" ? Text(m, "note") : otherwise; }
 
     // Actions that change something answer with what changed; a picture only if screenshot is true.
     static Message Do(Message m)
     {
         string action = Text(m, "action");
+        Pointer.On = Text(m, "cursor") != "False";
         if (" click drag scroll type key open window ".IndexOf(" " + action + " ") < 0) return Act(m);
         var before = Desk.Look();
         var answer = Act(m);
@@ -149,7 +154,7 @@ static class Agent
             case "describe":
                 Point? at = null;
                 if (Text(m, "x") != "") at = new Point((int)(Number(m, "x") / Scale()), (int)(Number(m, "y") / Scale()));
-                return new Message { { "name", Desk.At(at, Text(m, "ref")) } };
+                using (Pointer.Aside()) return new Message { { "name", Desk.At(at, Text(m, "ref")) } };
             case "exists": return new Message { { "ok", System.IO.File.Exists(Environment.ExpandEnvironmentVariables(Text(m, "path"))) } };
             case "record_start": Recorder.Start(Scale()); return done;
             case "record_stop": return new Message { { "ok", true }, { "steps", Recorder.Stop() } };
@@ -168,6 +173,7 @@ static class Agent
                 Move(m, "x", "y");
                 string button = Text(m, "button");
                 int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
+                Pointer.Clicked();
                 for (int i = 0; i < (Text(m, "double") == "True" ? 2 : 1); i++) { Mouse(down, 0); Mouse(down * 2, 0); Thread.Sleep(40); }
                 return done;
             case "drag":
@@ -177,9 +183,10 @@ static class Agent
             case "scroll":
                 Move(m, "x", "y"); Mouse(0x800, Number(m, "amount") * 120);   // positive is up
                 return done;
-            case "type": Type(Text(m, "text")); return done;
-            case "key": Chord(Text(m, "keys")); return done;
+            case "type": Pointer.Say(Caption(m, "Typing")); Type(Text(m, "text")); return done;
+            case "key": Pointer.Say(Caption(m, "Pressing " + Text(m, "keys"))); Chord(Text(m, "keys")); return done;
             case "open":
+                Pointer.Say(Caption(m, "Opening " + Text(m, "target")));
                 Process.Start(new ProcessStartInfo(Text(m, "target"), Text(m, "arguments")) { UseShellExecute = true });
                 return done;
             default: return Error("unknown action " + action);
@@ -193,6 +200,7 @@ static class Agent
         var small = new Bitmap((int)Math.Round(screen.Width * scale), (int)Math.Round(screen.Height * scale));
         using (var full = new Bitmap(screen.Width, screen.Height))
         {
+            using (Text(m, "quiet") == "True" ? null : Pointer.Aside())   // your mini view and the replay keep the cursor
             using (var g = Graphics.FromImage(full)) g.CopyFromScreen(0, 0, 0, 0, screen.Size);
             using (var g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.DrawImage(full, 0, 0, small.Width, small.Height); }
         }
@@ -299,12 +307,12 @@ static class Agent
             Tool("screenshot", "See the Box desktop (about 1200 tokens). small: half size. changed: only what changed since the last picture. x,y,width,height: just that part. Positions for the other tools are pixels of the full picture.", "small?:boolean changed?:boolean x?:integer y?:integer width?:integer height?:integer"),
             Tool("read_screen", "List the controls in the front window by name, each with a ref for click. Cheaper than a screenshot. window: an id from list_windows, taskbar or desktop. find: only controls containing this text.", "window?:string find?:string"),
             Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window or wait_for) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
-            Tool("click", "Click a control (ref from read_screen) or a position (x and y). button: left (default), right or middle. double: true for a double click." + After, "ref?:string x?:integer y?:integer button?:string double?:boolean screenshot?:boolean"),
-            Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer screenshot?:boolean"),
-            Tool("scroll", "Turn the mouse wheel at x,y. amount in notches, positive is up." + After, "x:integer y:integer amount:integer screenshot?:boolean"),
-            Tool("type", "Type text into whatever has focus in Box." + After, "text:string screenshot?:boolean"),
-            Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r." + After, "keys:string screenshot?:boolean"),
-            Tool("open", "Open a program, file, folder or web address in Box." + After, "target:string arguments?:string screenshot?:boolean"),
+            Tool("click", "Click a control (ref from read_screen) or a position (x and y). button: left (default), right or middle. double: true for a double click. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string ref?:string x?:integer y?:integer button?:string double?:boolean screenshot?:boolean"),
+            Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer note?:string screenshot?:boolean"),
+            Tool("scroll", "Turn the mouse wheel at x,y. amount in notches, positive is up." + After, "x:integer y:integer amount:integer note?:string screenshot?:boolean"),
+            Tool("type", "Type text into whatever has focus in Box." + After, "text:string note?:string screenshot?:boolean"),
+            Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r." + After, "keys:string note?:string screenshot?:boolean"),
+            Tool("open", "Open a program, file, folder or web address in Box." + After, "target:string arguments?:string note?:string screenshot?:boolean"),
             Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). With neither, just wait. Up to 60 seconds.", "window?:string text?:string seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore or move (with x, y, width, height)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
@@ -566,6 +574,7 @@ class AgentHost
             if (!HasHands) return Agent.Error("The helper inside Box is not connected yet. It can take about a minute after Box signs in, so try again. If it stays like this, ask the user to sign out of Box and start it again.");
             try
             {
+                request["cursor"] = Extras.AgentCursor;
                 Agent.Send(hands, request);
                 var wait = answers.ReadLineAsync();
                 int patience = action == "run" || action == "wait_for" ? (Agent.Seconds(request) + 20) * 1000 : 45000;

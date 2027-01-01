@@ -164,6 +164,27 @@ static partial class Desk
 
     static string Short(string text) { text = text.Replace('\r', ' ').Replace('\n', ' '); return text.Length > 100 ? text.Substring(0, 100) + "..." : text; }
 
+    public static string Name(string id)
+    {
+        AutomationElement e;
+        try { return refs.TryGetValue(id, out e) ? Apart(delegate { return Short(e.Current.Name ?? ""); }) : ""; }
+        catch (Exception) { return ""; }
+    }
+
+    public static Rectangle Bounds(string id)
+    {
+        AutomationElement e;
+        try
+        {
+            return !refs.TryGetValue(id, out e) ? Rectangle.Empty : Apart(delegate
+            {
+                var box = e.Current.BoundingRectangle;
+                return box.IsEmpty ? Rectangle.Empty : new Rectangle((int)box.X, (int)box.Y, (int)box.Width, (int)box.Height);
+            });
+        }
+        catch (Exception) { return Rectangle.Empty; }
+    }
+
     // Where a control from read_screen is now.
     public static Point Centre(string id)
     {
