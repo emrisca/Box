@@ -58,6 +58,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 ### Your side
 
 - Your own mouse stays where you put it while an agent works.
+- Agents cannot see or do anything while your PC is locked; Box tells them so.
 - Replay pictures are kept small: the newest 200, at most 50 MB and a week old.
 - **Take over** pauses the agent until you click **Hand back**. Your clicks and typing in Box do not pause it by themselves. **Stop** in the title bar stops it.
 - **Ask before risky steps** (on): Allow or Deny before a delete, send, buy, install and the like. It goes by the button's name or the command, so it can miss things.

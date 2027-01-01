@@ -58,6 +58,11 @@ static class Checks
         Check(Risk.MessageBox("edit \"Message #general\"") && !Risk.MessageBox("edit \"Search\""), "message boxes");
         Check(Risk.Command("del x") && !Risk.Command("dir"), "risky commands");
         var none = new Dictionary<string, object>();
+        var host = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(AgentHost));
+        AgentHost.Locked = true;
+        var refused = (Dictionary<string, object>)typeof(AgentHost).GetMethod("ToHands", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(host, new object[] { none, "screenshot" });
+        AgentHost.Locked = false;
+        Check(refused.ContainsKey("error") && ((string)refused["error"]).Contains("locked"), "a locked PC is said in so many words");
         Check(AgentHost.Patience("apps", none) > 110000 && AgentHost.Patience("download", none) > 130000, "installs and downloads are waited for");
         Check(Risk.Runnable("a.EXE") && Risk.Runnable("a.msi") && !Risk.Runnable("a.zip") && !Risk.Runnable("a.jpg"), "what runs");
     }

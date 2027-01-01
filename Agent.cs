@@ -881,8 +881,22 @@ class AgentHost
         return action == "apps" || action == "download" || action == "set_wallpaper" ? 180000 : 45000;
     }
 
+    // Set while your PC is locked: the second desktop stops drawing then, so nothing in it can be seen or clicked.
+    internal static volatile bool Locked;
+    internal const string LockedSays = "The user's PC is locked, so nothing in Box can be seen or controlled until they sign back in. Wait a minute and try again; do not retry in a loop.";
+
+    static AgentHost()
+    {
+        Microsoft.Win32.SystemEvents.SessionSwitch += delegate(object from, Microsoft.Win32.SessionSwitchEventArgs e)
+        {
+            if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) Locked = true;
+            else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) Locked = false;
+        };
+    }
+
     Message ToHands(Message request, string action)
     {
+        if (Locked) return Agent.Error(LockedSays);
         lock (turn)
         {
             if (!HasHands) return Agent.Error("The helper inside Box is not connected yet. It can take about a minute after Box signs in, so try again. If it stays like this, ask the user to sign out of Box and start it again.");
