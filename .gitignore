@@ -9,3 +9,4 @@ tests/last.json
 tests/dev/
 tests/agent.log
 tests/agent-replay/
+__pycache__/

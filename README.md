@@ -62,6 +62,10 @@ Minimizing moves Box off screen, because Windows stops drawing a minimized one. 
 
 Agent mode is not a sandbox. Under your account the agent can reach your files and saved sign-ins, and any program running as you can use Box while it is on. With another account you need **Helpers for other accounts** once (admin). It always shares your PC and network.
 
+After you update or rebuild Box, that other account still has the old copy. The start screen then shows **Helpers are out of date**: click **Update** (admin), sign out of Box and start it again.
+
+`python tests/bench.py` checks agent mode inside a running Box ([more](tests/README.md)).
+
 ## Quiet start
 
 Startup programs also launch when Box signs in. **Options, Quiet start, Choose** lists them; tick the ones you don't want there. Box closes those in its own desktop as they appear, so they may show for a moment. Your main desktop and Windows' startup settings stay as they are. It works only while Box signs in as you, programs running as administrator can't be closed, and opening a ticked program yourself in the first few seconds after it appears closes it too.
