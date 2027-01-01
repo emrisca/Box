@@ -155,7 +155,13 @@ static class Agent
         if (answer.ContainsKey("error")) return answer;
         string nothing = action == "open" ? Desk.Opened(before, Text(m, "target")) : null;
         // In the middle of a batch only wait as long as it takes, unless a window came or went.
-        if (Text(m, "brief") != "True") Desk.Settle();
+        // The window's words are read while we wait for the screen to hold still, and read again if it moved after that.
+        System.Collections.Generic.List<string> early = null; Thread reader = null; bool moved = false;
+        if (Text(m, "brief") != "True") Desk.Settle(2, 2500, !tell ? (Action<bool>)null : delegate(bool still)
+        {
+            if (!still) moved = reader != null;
+            else if (reader == null) { reader = new Thread(delegate() { early = Desk.Words(); }) { IsBackground = true }; reader.Start(); }
+        });
         else { Thread.Sleep(60); if (Desk.WindowsChanged(before)) Desk.Settle(); }
         var changes = Desk.Changes(before, Desk.Look(), Scale());
         if (nothing != null) changes["text"] = nothing + "\n" + changes["text"];
@@ -163,13 +169,14 @@ static class Agent
         var after = tell ? Desk.Look() : null;
         if (tell && after.Front == before.Front)
         {
-            lastWords = Desk.Words(); lastFront = after.Front; lastRead = DateTime.Now;
+            if (reader != null) reader.Join();
+            lastWords = early != null && !moved ? early : Desk.Words(); lastFront = after.Front; lastRead = DateTime.Now;
             string fresh = Desk.NewWords(wordsBefore, lastWords);
             if (fresh != "") changes["text"] = changes["text"].ToString().Replace(" No window or focus change; take a screenshot if you need to see the result.", "") + fresh;
         }
         if (action == "open" && Text(m, "read") == "True" && nothing == null)
         {
-            Desk.Settle(12, 12000);   // a page is still filling in when its window appears
+            Desk.Settle(15, 12000);   // a page is still filling in when its window appears
             var read = Desk.ReadText("", Text(m, "find"), 0, false);
             changes["text"] = changes["text"] + "\n" + read["text"];
         }
@@ -190,7 +197,7 @@ static class Agent
                 if (Text(m, "name") != "") m["ref"] = Desk.Named(Text(m, "name"), Text(m, "window"), Scale());
                 Point? at = null;
                 if (Text(m, "x") != "") at = new Point((int)(Number(m, "x") / Scale()), (int)(Number(m, "y") / Scale()));
-                using (at == null ? null : Pointer.Aside()) return new Message { { "name", Desk.At(at, Text(m, "ref")) } };
+                using (at == null ? null : Pointer.Aside()) return new Message { { "name", Desk.At(at, Text(m, "ref")) }, { "ref", Text(m, "ref") } };
             case "exists": return new Message { { "ok", System.IO.File.Exists(Environment.ExpandEnvironmentVariables(Text(m, "path"))) } };
             case "release": Pointer.Release(); return done;
             case "read_text": return Desk.ReadText(Text(m, "window"), Text(m, "find"), Text(m, "offset") == "" ? 0 : Number(m, "offset"), Text(m, "links") == "True");
@@ -212,9 +219,10 @@ static class Agent
             case "window": Desk.Window(m, Scale()); return done;
             case "arrange": return Desk.Arrange(m, Scale());
             case "wait_for":
-                if (Text(m, "loaded") != "True" || Text(m, "window") + Text(m, "text") != "") Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m));
+                if (Text(m, "loaded") != "True" || Text(m, "window") + Text(m, "text") != "") Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m), Text(m, "gone") == "True");
+                if (Text(m, "gone") == "True") return new Message { { "ok", true }, { "text", "It is gone. In front: " + Desk.FrontTitle() } };
                 // loaded: a page counts as loaded when the screen has held still for about a second.
-                if (Text(m, "loaded") == "True") Desk.Settle(12, Seconds(m) * 1000);
+                if (Text(m, "loaded") == "True") Desk.Settle(15, Seconds(m) * 1000);
                 else Desk.Settle();   // a window shows up before it is ready to be typed into
                 if (Text(m, "screenshot") == "True") return Screenshot(m);
                 return new Message { { "ok", true }, { "text", Text(m, "window") + Text(m, "text") == "" ? "Waited." : "It is there. In front: " + Desk.FrontTitle() } };
@@ -227,14 +235,26 @@ static class Agent
                 string button = Text(m, "button");
                 int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
                 Pointer.Clicked();
-                for (int i = 0; i < (Text(m, "double") == "True" ? 2 : 1); i++) { Mouse(down, 0); Mouse(down * 2, 0); Thread.Sleep(40); }
+                var held = Text(m, "keys") == "" ? new System.Collections.Generic.List<Keys>() : Parse(Text(m, "keys"));
+                try
+                {
+                    foreach (var k in held) Key((int)k, MapVirtualKey((int)k, 0), 0);
+                    for (int i = 0; i < (Text(m, "double") == "True" ? 2 : 1); i++)
+                    {
+                        if (i > 0) Thread.Sleep(40);
+                        Mouse(down, 0); Thread.Sleep(12); Mouse(down * 2, 0);   // some programs miss a press with no length
+                    }
+                }
+                finally { foreach (var k in held) Key((int)k, MapVirtualKey((int)k, 0), 2); }
                 return done;
             case "drag":
                 Move(m, "x", "y"); Mouse(2, 0); Thread.Sleep(80);
                 Move(m, "to_x", "to_y"); Mouse(1, 0); Thread.Sleep(80); Mouse(4, 0);
                 return done;
             case "scroll":
-                Move(m, "x", "y"); Mouse(0x800, Number(m, "amount") * 120);   // positive is up
+                if (Text(m, "name") != "") m["ref"] = Desk.Named(Text(m, "name"), Text(m, "window"), Scale());
+                Move(m, "x", "y");
+                Mouse(Text(m, "sideways") == "True" ? 0x1000 : 0x800, Number(m, "amount") * 120);   // positive is up, or right
                 return done;
             case "type": Pointer.Say(Caption(m, "Typing")); var words = Text(m, "text");
                 var line = words.TrimEnd('\r', '\n');   // check the box before Enter sends it on its way
@@ -305,7 +325,7 @@ static class Agent
                 i.data.keyboard.scan = (short)c; i.data.keyboard.flags = flags;
                 run.Add(i);
             }
-            if (run.Count >= 32) send();
+            if (run.Count >= 32 && !char.IsHighSurrogate(c)) send();   // never split one character
         }
         send();
     }
@@ -316,6 +336,7 @@ static class Agent
         { "esc", Keys.Escape }, { "space", Keys.Space }, { "backspace", Keys.Back }, { "delete", Keys.Delete }, { "insert", Keys.Insert },
         { "up", Keys.Up }, { "down", Keys.Down }, { "left", Keys.Left }, { "right", Keys.Right }, { "home", Keys.Home }, { "end", Keys.End },
         { "pageup", Keys.PageUp }, { "pagedown", Keys.PageDown },
+        { "-", Keys.OemMinus }, { "minus", Keys.OemMinus }, { "=", Keys.Oemplus }, { "plus", Keys.Oemplus }, { ",", Keys.Oemcomma }, { ".", Keys.OemPeriod }, { "/", Keys.OemQuestion }, { ";", Keys.Oem1 },
     };
 
     // "ctrl+s", "win+r", "alt+f4", "enter".
@@ -384,13 +405,14 @@ static class Agent
             Tool("download", "Download a web file to Downloads in one call, without a browser. It is not run. Programs and scripts need Commands and files.", "url:string name?:string"),
             Tool("apps", "Installed apps of the Box account. do: list (name filters), uninstall (a Store app, for this account only) or install (a winget id or Store product id). Installing and removing asks the user.", "do:string name?:string"),
             Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange, wait_for, settings, set_wallpaper or download) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
-            Tool("click", "Click a control by name (no read_screen needed; waits up to 5 seconds for it), by ref from read_screen, or a position (x and y). button: left (default), right or middle. double: true for a double click. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string name?:string window?:string ref?:string x?:integer y?:integer button?:string double?:boolean screenshot?:boolean"),
+            Tool("click", "Click a control by name (no read_screen needed; waits up to 5 seconds for it), by ref from read_screen, or a position (x and y). button: left (default), right or middle. double: true for a double click. keys: held while clicking, such as ctrl or shift. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string name?:string window?:string ref?:string x?:integer y?:integer button?:string double?:boolean keys?:string screenshot?:boolean"),
             Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer note?:string screenshot?:boolean"),
-            Tool("scroll", "Turn the mouse wheel at x,y. amount in notches, positive is up." + After, "x:integer y:integer amount:integer note?:string screenshot?:boolean"),
-            Tool("type", "Type text into whatever has focus in Box." + After, "text:string note?:string screenshot?:boolean"),
+            Tool("scroll", "Turn the mouse wheel over a control (name or ref) or at x,y. amount in notches, positive is up; with sideways: true, positive is right." + After, "name?:string window?:string ref?:string x?:integer y?:integer amount:integer sideways?:boolean note?:string screenshot?:boolean"),
+            Tool("type", "Type text into whatever has focus in Box, or into the field given by name or ref (no click needed). clear: replace what is there. enter: press Enter after." + After, "text:string name?:string window?:string ref?:string clear?:boolean enter?:boolean note?:string screenshot?:boolean"),
+            Tool("fill", "Fill in a whole form in one call. fields: objects with name (or ref) and text; each replaces what is in the field. submit: the name of a button to click afterwards.", "fields:array window?:string submit?:string screenshot?:boolean"),
             Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r." + After, "keys:string note?:string screenshot?:boolean"),
             Tool("open", "Open a program, file, folder or web address in Box. read: true also returns the text once it has loaded (find filters it), so a web page takes one call." + After, "target:string arguments?:string read?:boolean find?:string note?:string screenshot?:boolean"),
-            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. Up to 60 seconds.", "loaded?:boolean window?:string text?:string seconds?:integer screenshot?:boolean"),
+            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. Up to 60 seconds.", "gone?:boolean loaded?:boolean window?:string text?:string seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore or move (with x, y, width, height)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
             Tool("arrange", "Tile windows: the pointer drags each into place. windows: ids or parts of titles, in order left to right, top to bottom. layout: grid (default; 4 windows make 2x2), columns or rows. note: shown beside the pointer.", "windows:strings layout?:string note?:string screenshot?:boolean"),
@@ -465,19 +487,67 @@ static class Agent
         return Error("Box did not become ready. It may be waiting for the user to sign in. " + answer["error"]);
     }
 
+    // "type into this field" and "fill" are ordinary steps underneath, so every question and log applies to each.
+    static List<object> Expand(Message m)
+    {
+        var steps = new List<object>();
+        Func<string, Message> step = delegate(string action) { var s = new Message { { "action", action } }; steps.Add(s); return s; };
+        Action<Message, string, bool> field = delegate(Message target, string words, bool clear)
+        {
+            var click = step("click");
+            foreach (string k in new[] { "name", "ref" }) if (Text(target, k) != "") click[k] = target[k];
+            if (Text(m, "window") != "") click["window"] = m["window"];
+            if (clear) step("key")["keys"] = "ctrl+a";
+            if (words != "") step("type")["text"] = words;
+            else if (clear) step("key")["keys"] = "delete";
+        };
+        if (Text(m, "action") == "fill")
+        {
+            object given;
+            var fields = m.TryGetValue("fields", out given) ? given as System.Collections.IEnumerable : null;
+            if (fields != null)
+                foreach (object item in fields)
+                {
+                    var f = item as Message;
+                    if (f == null || Text(f, "name") + Text(f, "ref") == "") return null;
+                    field(f, Text(f, "text"), true);
+                }
+            if (steps.Count == 0) return null;
+            if (Text(m, "submit") != "") { var s = step("click"); s["name"] = m["submit"]; if (Text(m, "window") != "") s["window"] = m["window"]; }
+        }
+        else if (Text(m, "action") == "type" && (Text(m, "name") + Text(m, "ref") != "" || Text(m, "clear") == "True" || Text(m, "enter") == "True"))
+        {
+            if (Text(m, "name") + Text(m, "ref") != "") field(m, Text(m, "text"), Text(m, "clear") == "True");
+            else
+            {
+                if (Text(m, "clear") == "True") step("key")["keys"] = "ctrl+a";
+                step("type")["text"] = Text(m, "text");
+            }
+            if (Text(m, "enter") == "True") step("key")["keys"] = "enter";
+        }
+        else steps.Add(m);
+        return steps;
+    }
+
     // Each step goes to Box on its own, so Stop, take over and the risky-step question apply between them.
     static Message Steps(Message request)
     {
         object given;
         var steps = request.TryGetValue("steps", out given) ? given as System.Collections.IEnumerable : null;
         if (steps == null) return Error("steps must be a list");
-        var said = new StringBuilder(); int n = 0, total = 0;
-        foreach (object item in steps) total++;
+        var said = new StringBuilder(); int n = 0;
+        var all = new List<object>();
         foreach (object item in steps)
+        {
+            var expanded = item is Message ? Expand((Message)item) : null;
+            if (expanded == null) all.Add(item); else all.AddRange(expanded);
+        }
+        int total = all.Count;
+        foreach (object item in all)
         {
             var step = item as Message;
             n++;
-            if (n > 30) return new Message { { "error", "at most 30 steps" }, { "text", said.ToString() } };
+            if (n > 40) return new Message { { "error", "at most 40 steps" }, { "text", said.ToString() } };
             if (step == null || " click drag scroll type key open window arrange wait_for settings set_wallpaper download ".IndexOf(" " + Text(step, "action") + " ") < 0)
                 return new Message { { "error", "step " + n + " needs an action: click, drag, scroll, type, key, open, window, arrange, wait_for, settings, set_wallpaper or download" }, { "text", said.ToString() } };
             var one = new Message(step); one.Remove("screenshot"); one.Remove("brief");
@@ -498,7 +568,10 @@ static class Agent
     {
         var request = arguments == null ? new Message() : new Message(arguments);
         request["action"] = name;
+        var parts = name == "fill" || name == "type" ? Expand(request) : null;
         var answer = name == "start_box" ? StartBox() : name == "steps" ? Steps(request)
+            : name == "fill" && parts == null ? Error("fields must be a list of objects with name (or ref) and text")
+            : parts != null && (parts.Count > 1 || name == "fill") ? Steps(new Message { { "steps", parts }, { "screenshot", Text(request, "screenshot") == "True" } })
             : name == "files" ? new Message { { "text", DropBox.List() } }
             : name == "list_recipes" ? new Message { { "text", Recipes.List() } }
             : name == "read_recipe" ? new Message { { "text", Recipes.Read(Text(request, "name")) } }
@@ -713,7 +786,10 @@ class AgentHost
         if (action != "click" && keys != "enter" && keys != "space") return null;
         var ask = new Message { { "action", "describe" } };
         if (action == "click") foreach (string k in new[] { "x", "y", "ref", "name", "window" }) if (request.ContainsKey(k)) ask[k] = request[k];
-        string name = Agent.Text(ToHands(ask, "describe"), "name");
+        var found = ToHands(ask, "describe");
+        // The control found by name is the one to click: no second search.
+        if (action == "click" && Agent.Text(found, "ref") != "") { request["ref"] = found["ref"]; request.Remove("name"); }
+        string name = Agent.Text(found, "name");
         return Risk.Control(name) ? (action == "click" ? "Click " : "Press " + keys + " on ") + name : null;
     }
 

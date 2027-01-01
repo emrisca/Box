@@ -424,7 +424,47 @@ def direct_tools(a):
     assert "Bench web page" in said and "Send feedback" in said, said[:400]
 
 
-TASKS = [direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+def nine_clicks(a):
+    """Nine separate clicks by ref, then nine by position: what one click costs."""
+    s = a("read_screen")
+    agree = a.ref(s, "checkbox", "I agree")
+    x, y = a.at(s, "I agree", "checkbox")
+    for label, how in (("by ref", {"ref": agree}), ("by position", {"x": x, "y": y})):
+        begun = time.time()
+        for _ in range(9):
+            a("click", **how)
+        print("                 9 clicks %s: %.2fs" % (label, time.time() - begun), flush=True)
+    expect("agree", "False")
+
+
+def form_tools(a):
+    """A whole form in one call, typing straight into a named field, and waiting for something to go."""
+    a("fill", fields=[{"name": "Name", "text": "Ada"}, {"name": "Notes", "text": "first"}], submit="Save")
+    expect("name", "Ada"); expect("notes", "first"); expect("saves", "1")
+    a("type", name="Name", text="Grace Hopper", clear=True)
+    expect("name", "Grace Hopper")
+    a("click", name="Open dialog")
+    a("click", name="Yes")
+    a("wait_for", window="Question", gone=True, seconds=10)
+    assert not a.error
+    s = a("read_screen")
+    assert re.search(r'slider "Volume".*\(0 of 100\)', s), "no range shown"
+
+
+def extras(a):
+    """Scroll by name, a held key, punctuation keys, and type with enter."""
+    a("scroll", name="Items", amount=-10)
+    assert not a.error and "Item 1\"" not in a("read_screen", find="Item 1"), "the list did not scroll"
+    a("click", name="I agree", keys="shift")
+    assert not a.error
+    expect("agree", "True")
+    a("key", keys="ctrl+-")
+    assert not a.error
+    a("type", name="Message #test", text="sent in one call", enter=True)
+    expect("sent", "sent in one call")
+
+
+TASKS = [extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 

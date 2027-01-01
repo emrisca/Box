@@ -19,7 +19,7 @@ static partial class Desk
         {
             var exact = new List<string[]>(); var partly = new List<string[]>();
             var read = Read(window, name, scale)["text"].ToString();
-            foreach (Match line in Regex.Matches(read, "^(e\\d+) (\\w+) \"(.*?)\"(?: \\[.*?\\])?(?: \\((?:on|off|mixed|selected|disabled)\\))* @ (\\d+),(\\d+)", RegexOptions.Multiline))
+            foreach (Match line in Regex.Matches(read, "^(e\\d+) (\\w+) \"(.*?)\"(?: \\[.*?\\])?(?: \\((?:on|off|mixed|selected|disabled|focused|expanded|collapsed|-?\\d+ of -?\\d+)\\))* @ (\\d+),(\\d+)", RegexOptions.Multiline))
             {
                 var found = new[] { line.Groups[1].Value, line.Groups[2].Value, line.Groups[3].Value, line.Groups[4].Value, line.Groups[5].Value };
                 if (found[2].Equals(name, StringComparison.OrdinalIgnoreCase)) exact.Add(found);

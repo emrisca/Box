@@ -34,7 +34,8 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 **See and control**
 
 - Read the screen as named buttons, fields and switches (not every app exposes them).
-- Click by name, type, manage windows and wait for things.
+- Click, type and scroll by name, hold Ctrl or Shift while clicking, manage windows, and wait for things to appear or disappear.
+- Fill in a whole form in one call.
 - Run several steps in one call. Each action answers with what changed and what new text appeared, so pictures are only sent when asked for: whole, half size, one area or just what changed.
 - Tile windows by dragging them into a grid, columns or rows.
 - Say when a program it opened shows no window, for example because it is already running on your desktop.

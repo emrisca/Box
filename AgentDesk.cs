@@ -96,6 +96,7 @@ static partial class Desk
     // one can fail but cannot click the wrong thing.
     static readonly Dictionary<string, string> known = new Dictionary<string, string>();
     static int made;
+    static readonly Dictionary<string, string> listed = new Dictionary<string, string>();   // what each ref was when it was listed
 
     static string Ref(AutomationElement e)
     {
@@ -106,6 +107,7 @@ static partial class Desk
             known[who] = id = "e" + (++made);
         }
         refs[id] = e;
+        listed[id] = e.Cached.ControlType.Id + "|" + (IsSecret(e) ? "" : e.Cached.Name);
         return id;
     }
 
@@ -145,6 +147,8 @@ static partial class Desk
             keep.Add(AutomationElement.NameProperty); keep.Add(AutomationElement.ControlTypeProperty); keep.Add(AutomationElement.BoundingRectangleProperty);
             keep.Add(AutomationElement.IsPasswordProperty); keep.Add(AutomationElement.NativeWindowHandleProperty); keep.Add(AutomationElement.ClassNameProperty); keep.Add(AutomationElement.IsEnabledProperty); keep.Add(ValuePattern.ValueProperty);
             keep.Add(TogglePattern.ToggleStateProperty); keep.Add(SelectionItemPattern.IsSelectedProperty);
+            keep.Add(ExpandCollapsePattern.ExpandCollapseStateProperty); keep.Add(AutomationElement.HasKeyboardFocusProperty);
+            keep.Add(RangeValuePattern.ValueProperty); keep.Add(RangeValuePattern.MaximumProperty);
             AutomationElementCollection all;
             using (keep.Activate())
                 all = AutomationElement.FromHandle(handle).FindAll(TreeScope.Descendants,
@@ -188,10 +192,17 @@ static partial class Desk
     // Whether a switch or checkbox is on, or a choice is selected.
     static string Switched(AutomationElement e)
     {
+        var said = "";
+        if (e.Cached.HasKeyboardFocus) said += " (focused)";
+        object open = e.GetCachedPropertyValue(ExpandCollapsePattern.ExpandCollapseStateProperty, true);
+        if (open is ExpandCollapseState && (ExpandCollapseState)open != ExpandCollapseState.LeafNode)
+            said += (ExpandCollapseState)open == ExpandCollapseState.Collapsed ? " (collapsed)" : " (expanded)";
+        object level = e.GetCachedPropertyValue(RangeValuePattern.ValueProperty, true), most = e.GetCachedPropertyValue(RangeValuePattern.MaximumProperty, true);
+        if (level is double && most is double && e.Cached.ControlType != ControlType.ScrollBar) said += " (" + Math.Round((double)level) + " of " + Math.Round((double)most) + ")";
         object on = e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true);
-        if (on is ToggleState) return (ToggleState)on == ToggleState.On ? " (on)" : (ToggleState)on == ToggleState.Off ? " (off)" : " (mixed)";
+        if (on is ToggleState) return said + ((ToggleState)on == ToggleState.On ? " (on)" : (ToggleState)on == ToggleState.Off ? " (off)" : " (mixed)");
         object picked = e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true);
-        return picked is bool && (bool)picked ? " (selected)" : "";
+        return said + (picked is bool && (bool)picked ? " (selected)" : "");
     }
 
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
@@ -237,19 +248,33 @@ static partial class Desk
         {
             var box = e.Current.BoundingRectangle;
             if (box.IsEmpty || e.Current.IsOffscreen) throw new Exception("that control is not on screen any more; call read_screen again");
+            // Long lists reuse one control for another row: do not click what has become something else.
+            string was;
+            var now = e.Current;
+            if (listed.TryGetValue(id, out was) && !was.EndsWith("|") && was != now.ControlType.Id + "|" + now.Name)
+                throw new Exception("that control has changed to \"" + Short(now.Name) + "\"; call read_screen again");
             return new Point((int)(box.X + box.Width / 2), (int)(box.Y + box.Height / 2));
         });
     }
 
     // ------------------------------------------------------------ waiting
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
+    [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int fw, int fh, int rop);
     static byte[] Glance()
     {
         var screen = Agent.Desktop_();
-        using (var full = new Bitmap(screen.Width, screen.Height))
         using (var small = new Bitmap(96, 54))
         {
-            using (var g = Graphics.FromImage(full)) g.CopyFromScreen(0, 0, 0, 0, screen.Size);
-            using (var g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(full, 0, 0, 96, 54); }
+            // Shrunk while it is copied, layered windows (0x40000000) included: far cheaper than a full copy.
+            using (var g = Graphics.FromImage(small))
+            {
+                IntPtr to = g.GetHdc(), from = GetDC(IntPtr.Zero);
+                SetStretchBltMode(to, 3);
+                StretchBlt(to, 0, 0, 96, 54, from, 0, 0, screen.Width, screen.Height, 0x40CC0020);
+                ReleaseDC(IntPtr.Zero, from); g.ReleaseHdc(to);
+            }
             var seen = new byte[96 * 54];
             for (int y = 0; y < 54; y++) for (int x = 0; x < 96; x++) seen[y * 96 + x] = small.GetPixel(x, y).G;
             return seen;
@@ -260,25 +285,52 @@ static partial class Desk
     public static void Settle() { Settle(2, 2500); }
 
     // Until this many looks in a row show no change, or the time is up.
-    public static void Settle(int needed, int milliseconds)
+    public static void Settle(int needed, int milliseconds) { Settle(needed, milliseconds, null); }
+
+    // quiet is called the first time the screen holds still, with false again if it moves after that.
+    public static void Settle(int needed, int milliseconds, Action<bool> still)
     {
         var clock = Stopwatch.StartNew();
-        Thread.Sleep(50);
+        Thread.Sleep(45);
         var last = Glance();
         int quiet = 0;
         while (clock.ElapsedMilliseconds < milliseconds)
         {
-            Thread.Sleep(50);
+            Thread.Sleep(40);
             var now = Glance(); int changed = 0;
-            for (int i = 0; i < now.Length; i++) if (Math.Abs(now[i] - last[i]) > 12) changed++;
+            var screen = Agent.Desktop_(); var ripple = Pointer.Rippling;   // our own animation is not the program's
+            for (int i = 0; i < now.Length; i++)
+                if (Math.Abs(now[i] - last[i]) > 12 && !ripple.Contains(i % 96 * screen.Width / 96, i / 96 * screen.Height / 54)) changed++;
             quiet = changed < 3 ? quiet + 1 : 0;
+            if (still != null) still(changed < 3);
             if (quiet >= needed) return;
             last = now;
         }
     }
 
-    public static void WaitFor(string title, string text, int seconds)
+    // Is it there now? Null when the screen could not be read, which is not the same as gone.
+    static bool? There(string title, string text)
     {
+        bool failed = false;
+        foreach (var w in Windows())
+        {
+            if (Title(w).IndexOf(title, StringComparison.OrdinalIgnoreCase) < 0 || (text != "" && title == "" && w != GetForegroundWindow())) continue;
+            if (text == "") return true;
+            try { if (!((string)Read(((long)w).ToString(), text, 1, false)["text"]).Contains("Nothing readable here")) return true; }
+            catch (Exception) { failed = true; }   // the window changed while it was being read
+        }
+        return failed ? (bool?)null : false;
+    }
+
+    public static void WaitFor(string title, string text, int seconds, bool gone = false)
+    {
+        if (gone)
+        {
+            if (title == "" && text == "") throw new ArgumentException("gone needs window or text");
+            for (var since = Stopwatch.StartNew(); since.Elapsed.TotalSeconds < seconds; Thread.Sleep(300))
+                if (There(title, text) == false) return;
+            throw new Exception("it is still there after " + seconds + " seconds");
+        }
         if (title == "" && text == "") { Thread.Sleep(seconds * 1000); return; }
         var clock = Stopwatch.StartNew();
         do

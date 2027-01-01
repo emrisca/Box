@@ -233,7 +233,7 @@ static class Pointer
         Ready();
         Point from; GetCursorPos(out from);
         double dx = to.X - from.X, dy = to.Y - from.Y, far = Math.Sqrt(dx * dx + dy * dy);
-        double bend = Math.Min(Px(60), far * 0.12), lasts = Math.Min(Brisk ? 160 : 260, 80 + far * 0.18);
+        double bend = Math.Min(Px(60), far * 0.12), lasts = far < 4 ? 0 : Math.Min(Brisk ? 110 : 180, 50 + far * 0.14);
         double mx = from.X + dx / 2 + (far < 1 ? 0 : dy / far * bend), my = from.Y + dy / 2 - (far < 1 ? 0 : dx / far * bend);
         words = Short(caption); outline = Rectangle.Empty; Wake();
         On_(delegate { Frame(); });
@@ -249,7 +249,7 @@ static class Pointer
         }
         tip = to; SetCursorPos(to.X, to.Y); if (carry != null) carry(to); outline = around; Wake();
         On_(delegate { Paint(); Frame(); });
-        Thread.Sleep(30);   // a beat on the target before acting
+        if (far >= 4) Thread.Sleep(10);   // a beat on the target before acting
     }
 
     // A caption where the mouse already is, for typing and key presses.
@@ -260,6 +260,12 @@ static class Pointer
         GetCursorPos(out tip);
         words = Short(caption); outline = Rectangle.Empty; Wake();
         On_(delegate { Frame(); Paint(); });
+    }
+
+    // Where our own click ripple is still animating, so that waiting for a still screen can look past it.
+    public static Rectangle Rippling
+    {
+        get { return On && sinceClick.IsRunning ? new Rectangle(tip.X - Px(34), tip.Y - Px(34), Px(68), Px(68)) : Rectangle.Empty; }
     }
 
     public static void Clicked() { if (On && arrow != null) { sinceClick.Restart(); Wake(); } }
