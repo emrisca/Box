@@ -57,6 +57,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 
 ### Your side
 
+- Your own mouse stays where you put it while an agent works.
 - **Take over** pauses the agent until you click **Hand back**. Your clicks and typing in Box do not pause it by themselves. **Stop** in the title bar stops it.
 - **Ask before risky steps** (on): Allow or Deny before a delete, send, buy, install and the like. It goes by the button's name or the command, so it can miss things.
 - **Ask before sending messages** (on): Allow or Deny before it presses Enter in a message, reply or comment box. It goes by the box's name, so it can miss some.

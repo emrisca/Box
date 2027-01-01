@@ -375,6 +375,8 @@ static class Desktop
             }));
         };
         host.Confirm = delegate(string what) { return (bool)form.Invoke(new Func<bool>(delegate { return Risk.Ask(what); })); };
+        // While an agent is at work, its pointer moves must not drag yours along.
+        PointerGuard.Hold = delegate { return !host.Paused && (DateTime.Now - host.LastUsed).TotalSeconds < 15; };
         var teach = new Pill(scale, 74);
         teach.Say("Teach", Theme.Gdi(Theme.Now.Dim), null, false);
         teach.Click += delegate
@@ -594,6 +596,7 @@ static class Desktop
                 ComEventsHelper.Combine(rdp.Ocx, Events, OnLoginComplete, new Action(delegate
                 {
                     Log("signed in"); signedIn = true; refused = 0; soon();
+                    if (PointerGuard.Install("mstscax.dll") == 0) Log("could not guard your pointer");
                     string who = Account.SessionUser();
                     if (Account.InUse && who != "" && !who.Equals(Account.Chosen, StringComparison.OrdinalIgnoreCase))
                         form.BeginInvoke(new Action(delegate { Choose(form, "Signed in as " + who, "Box asked for " + Account.Chosen + " but Windows signed in your own account.", "OK"); }));
