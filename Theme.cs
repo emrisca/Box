@@ -18,8 +18,8 @@ class Theme
 
     public static readonly Theme[] All =
     {
-        new Theme { Id = "midnight", Name = "Midnight", Back = "#000000", Fore = "#FFFFFF", Bar = "#0C0C0C", Card = "#262626", Line = "#333333",
-            Dim = "#9A9A9A", Hover = "#282828", Font = Sans, Radius = 8 },
+        new Theme { Id = "midnight", Name = "Midnight", Back = "#0B0E18", Fore = "#EEF1FA", Bar = "#11162A", Card = "#1E253C", Line = "#323C5E",
+            Dim = "#98A3C3", Hover = "#1E253C", Font = Sans, Radius = 8, Header = "moon" },
         new Theme { Id = "sunflower", Name = "Sunflower", Back = "#446A59", Fore = "#ECE5D2", Bar = "#1D1D1B", Card = "#050A08", Line = "#111111",
             Dim = "#D3DACB", Hover = "#29382F", Font = Mono, Header = "sunflower" },
         new Theme { Id = "sunflower-ink", Name = "Sunflower Ink", Back = "#1D1D1B", Fore = "#ECE5D2", Bar = "#111613", Card = "#446958", Line = "#446958",
@@ -103,6 +103,34 @@ class Theme
             drawing.Children.Add(new Media.GeometryDrawing(null, new Media.Pen(Brush("#FF9B10"), 1.02), Media.Geometry.Parse(reader.ReadLine())));
         drawing.Transform = new Media.TranslateTransform(0, 0.5);
         var image = new Media.DrawingImage(drawing);
+        image.Freeze();
+        return image;
+    }
+
+    // Midnight's sky on a 330x300 sheet: a crescent moon with a soft glow, and a few stars.
+    public static Media.ImageSource Night()
+    {
+        var sky = new Media.DrawingGroup();
+        Action<Media.Brush, Media.Geometry> draw = delegate(Media.Brush fill, Media.Geometry shape) { sky.Children.Add(new Media.GeometryDrawing(fill, null, shape)); };
+        Func<double, double, double, Media.Geometry> circle = delegate(double x, double y, double r) { return new Media.EllipseGeometry(new System.Windows.Point(x, y), r, r); };
+        draw(Media.Brushes.Transparent, new Media.RectangleGeometry(new System.Windows.Rect(0, 0, 330, 300)));
+        var glow = new Media.RadialGradientBrush(Media.Color.FromArgb(0x55, 0x8F, 0xA6, 0xFF), Media.Color.FromArgb(0, 0x8F, 0xA6, 0xFF));
+        draw(glow, circle(226, 52, 74));
+        draw(Brush("#E4E9FF"), Media.Geometry.Combine(circle(226, 52, 30), circle(241, 42, 27), Media.GeometryCombineMode.Exclude, null));
+        int[,] stars = { { 112, 34, 4 }, { 288, 28, 4 }, { 166, 76, 3 }, { 298, 62, 5 }, { 76, 62, 2 }, { 262, 60, 2 }, { 188, 22, 2 } };
+        for (int i = 0; i < stars.GetLength(0); i++)
+        {
+            double x = stars[i, 0], y = stars[i, 1], r = stars[i, 2];
+            var star = new Media.StreamGeometry();
+            using (var pen = star.Open())
+            {
+                pen.BeginFigure(new System.Windows.Point(x, y - r * 1.6), true, true);
+                foreach (var tip in new[] { new System.Windows.Point(x + r * 1.6, y), new System.Windows.Point(x, y + r * 1.6), new System.Windows.Point(x - r * 1.6, y), new System.Windows.Point(x, y - r * 1.6) })
+                    pen.QuadraticBezierTo(new System.Windows.Point(x, y), tip, true, false);
+            }
+            draw(Brush(r > 3 ? "#C9D2FF" : "#7F8CB8"), star);
+        }
+        var image = new Media.DrawingImage(sky);
         image.Freeze();
         return image;
     }
