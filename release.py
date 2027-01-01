@@ -1,7 +1,7 @@
-"""Releases Box as a draft on GitHub. Nothing is public until you click Publish there.
+"""Releases Box on GitHub: GitHub builds a draft, this checks its download, then publishes it.
 
     python release.py --check    run every check, change nothing on GitHub
-    python release.py            check, push, tag, wait for the draft and verify its download
+    python release.py            check, push, tag, wait for the draft, verify its download and publish
 
 Before: set the version in Version.cs, write releases/v<version>.md, commit, and have Box running with
 Agent mode on (the agent tests run inside it). See RELEASING.md.
@@ -143,7 +143,9 @@ def main():
     wait_for_build(tag, sha)
     verify(tag, version)
     url = json.loads(run(GH, "release", "view", tag, "--json", "url").stdout)["url"]
-    print("\nDraft ready. Read it and click Publish: " + url)
+    run(GH, "release", "edit", tag, "--draft=false", "--latest")
+    url = json.loads(run(GH, "release", "view", tag, "--json", "url").stdout)["url"]
+    print("\nPublished: " + url)
 
 
 if __name__ == "__main__":

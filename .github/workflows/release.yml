@@ -1,5 +1,5 @@
-# Every push and pull request is built. Pushing a tag like v0.1.0 also makes a draft release, which you publish
-# by hand. Run it by hand (Actions, Run workflow) to try the packaging without releasing. See RELEASING.md.
+# Every push and pull request is built. Pushing a tag like v0.1.0 also makes a draft release, which release.py
+# publishes after checking it. Run it by hand (Actions, Run workflow) to try the packaging without releasing. See RELEASING.md.
 name: build
 
 on:
