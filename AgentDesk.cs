@@ -240,6 +240,8 @@ static partial class Desk
 
     public static string Name(string id)
     {
+        Word word;
+        if (spotted.TryGetValue(id, out word)) return word.Text;
         AutomationElement e;
         try { return refs.TryGetValue(id, out e) ? Apart(delegate { return Short(e.Current.Name ?? ""); }) : ""; }
         catch (Exception) { return ""; }
@@ -247,6 +249,8 @@ static partial class Desk
 
     public static Rectangle Bounds(string id)
     {
+        Word word;
+        if (spotted.TryGetValue(id, out word)) return word.Box;
         AutomationElement e;
         try
         {
@@ -262,6 +266,8 @@ static partial class Desk
     // Where a control from read_screen is now.
     public static Point Centre(string id)
     {
+        Word word;
+        if (spotted.TryGetValue(id, out word)) return new Point(word.Box.X + word.Box.Width / 2, word.Box.Y + word.Box.Height / 2);
         AutomationElement e;
         if (!refs.TryGetValue(id, out e)) throw new ArgumentException("unknown ref; call read_screen again");
         return Apart(delegate

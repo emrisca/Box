@@ -515,6 +515,108 @@ def frozen(a):
     assert "Frozen bench" not in a("list_windows"), "still there"
 
 
+def game_words(a):
+    """Words that are only pixels: clicked by name, waited for, and a colour waited for."""
+    a("open", target=TARGET, arguments="game")
+    time.sleep(1)
+    said = a("click", name="start new game")
+    assert not a.error, said
+    expect("game", "started")
+    said = a("wait_for", seen="Loading finished", seconds=10)
+    assert not a.error, said
+    scale = float(os.environ["BENCH_SCALE"])
+    corner = re.search(r"Box game \| (\d+),(\d+),(\d+),(\d+)", a("list_windows"))
+    x, y, w, h = map(int, corner.groups())
+    border = (w - 600 * scale) / 2
+    said = a("wait_for", color="#00FF00", x=int(x + border + 490 * scale), y=int(y + h - border - 110 * scale), seconds=5)
+    assert not a.error, said
+    a("wait_for", seen="no such words", seconds=2)
+    assert a.error, "waiting for words that never come did not give up"
+    a("click", name="Nothing Like This")
+    assert a.error
+    for line in a("list_windows").splitlines():
+        if "Box game" in line:
+            a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
+
+
+def answer(choice, typed, shots):
+    """Waits for the question window on your desktop and answers it."""
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.windll.user32
+    Proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def text(window):
+        said = ctypes.create_unicode_buffer(600)
+        user.GetWindowTextW(window, said, 600)
+        return said.value
+
+    def each(enumerate_, *parent):
+        found = []
+        enumerate_(*parent, Proc(lambda w, _: found.append(w) or True), 0)
+        return found
+
+    for _ in range(100):
+        time.sleep(0.2)
+        for window in each(user.EnumWindows):
+            if text(window) != "Box asks" or not user.IsWindowVisible(window):
+                continue
+            inside = each(user.EnumChildWindows, window)
+            shots.append(" / ".join(t for t in map(text, inside) if t))
+            time.sleep(0.5)
+            if typed:
+                for child in inside:
+                    name = ctypes.create_unicode_buffer(100)
+                    user.GetClassNameW(child, name, 100)
+                    if ".EDIT." in name.value.upper():
+                        user.SendMessageW(child, 0x000C, 0, ctypes.c_wchar_p(typed))   # WM_SETTEXT
+            for child in inside:
+                if text(child) == choice:
+                    user.PostMessageW(child, 0x00F5, 0, 0)
+                    return
+    shots.append("no question appeared")
+
+
+def asks_you(a):
+    """The question reaches your desktop and your answer reaches the agent."""
+    for choices, press_, typed, wanted in ((["Red", "Blue"], "Blue", "", "Blue"), (None, "Send", "forty two", "forty two")):
+        shots = []
+        clicker = threading.Thread(target=answer, args=(press_, typed, shots))
+        clicker.start()
+        arguments = {"question": "Which one?"}
+        if choices:
+            arguments["choices"] = choices
+        said = a("ask_user", **arguments)
+        clicker.join()
+        assert "The user answered: " + wanted in said, said + " / " + str(shots)
+        assert "Never type a password" in shots[0], shots[0]
+
+
+def notes_and_notices(a):
+    """A note is kept and comes back when the program is opened; notifications can be read."""
+    a("notes", app="target", add="the Save button is bottom left")
+    assert "bottom left" in a("notes", app="target.exe")
+    assert "target" in a("notes")
+    said = a("open", target=TARGET, arguments="game")
+    assert "Your notes on target" in said and "bottom left" in said, said
+    said = a("notifications", find="zzz-nothing")
+    assert not a.error and "No matching notifications" in said or "no notifications" in said, said
+    for line in a("list_windows").splitlines():
+        if "Box game" in line:
+            a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
+
+
+def first_run_demo(a):
+    """The walkthrough's last step: Box opens Notepad and types there by itself."""
+    ran = subprocess.run([EXE, "demo"], capture_output=True, text=True, timeout=90)
+    assert ran.returncode == 0 and "all set" in ran.stdout, ran.stdout
+    listed = a("list_windows")
+    assert "Notepad" in listed or "notepad" in listed.lower(), listed
+    for line in listed.splitlines():
+        if "notepad" in line.lower():
+            a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
+
+
 def press(button, shots):
     """Waits for Box's Allow/Deny window on your desktop and presses one of its buttons."""
     import ctypes
@@ -571,7 +673,7 @@ def real_popups(a):
     expect("sent", "asked first")
 
 
-TASKS = [read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+TASKS = [game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 

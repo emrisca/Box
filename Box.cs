@@ -328,7 +328,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.DoneSound = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
+                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.DoneSound = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = ""; Extras.AgentNotices = false; Extras.Guide = "";
             });
         };
 
@@ -368,6 +368,8 @@ class Home
         var update = (Button)window.FindName("Update");
         update.Click += delegate { Process.Start(new ProcessStartInfo(Extras.Releases) { UseShellExecute = true }); };
         if (Extras.Updates) LookForUpdate();
+        // A first time: nothing set up yet. Anyone who already uses Box is not walked through it.
+        if (Extras.Guide == "") Extras.Guide = Settings.Desktop ? "off" : "on";
 
         window.Closed += delegate { timer.Stop(); };
         timer.Tick += delegate { Refresh(); };
@@ -416,6 +418,56 @@ class Home
         Elevate(answer == MessageBoxResult.Yes ? "refresh" : "share", true, null);
     }
 
+    string guideSays;
+
+    void GuideRows(bool desktop, bool passwordBlocked, bool agent)
+    {
+        var step = Guide.Next(desktop, passwordBlocked, agent, Extras.Guide);
+        if (step == Guide.Step.Desktop)
+            Row("Start here: turn on the second desktop", "Windows needs this once before Box can show anything.", null, "Turn it on", true, delegate { Elevate("desktop", true, null); });
+        else if (step == Guide.Step.Password)
+            Row("Next: allow password sign-in", "Your PC only allows Windows Hello, which Box cannot use.", null, "Allow it", true, delegate { Elevate("password", true, null); });
+        else if (step == Guide.Step.AgentMode)
+            Row("Next: turn on Agent mode", "So an AI agent can use the Box desktop. Skip the guide if you only want Box for yourself.", null, "Turn it on", false,
+                delegate { Extras.AgentMode = true; drawn = ""; Refresh(); });
+        else if (step == Guide.Step.Connect)
+            Row("Next: connect your agent", "Copy these settings into Hermes, Claude Code or another agent that speaks MCP.", null, "Copy settings", false,
+                delegate { CopySettings(); Extras.Guide += " copied"; drawn = ""; Refresh(); });
+        else if (step == Guide.Step.Show)
+            Row("Last: watch an agent work", guideSays ?? "Box opens and types a hello in Notepad by itself.", null, "Show me", false, ShowDemo);
+        else
+            Row("You are all set", "Press Start Box whenever you want the second desktop.", null, "Close guide", false, delegate { Extras.Guide = "off"; drawn = ""; Refresh(); });
+        if (step != Guide.Step.Done)
+            Row("Skip the guide", "You can turn it back on under Options.", null, "Skip", false, delegate { Extras.Guide = "off"; drawn = ""; Refresh(); });
+    }
+
+    void CopySettings()
+    {
+        string exe = Process.GetCurrentProcess().MainModule.FileName.Replace("\\", "\\\\");
+        Clipboard.SetText("{\"mcpServers\": {\"box\": {\"command\": \"" + exe + "\", \"args\": [\"mcp\"]}}}");
+        status.Text = "Copied.";
+    }
+
+    void ShowDemo()
+    {
+        var exe = Process.GetCurrentProcess().MainModule.FileName;
+        busy = true; drawn = ""; Refresh();
+        Process.Start(exe, "open");
+        Action<string> say = delegate(string words) { window.Dispatcher.BeginInvoke(new Action(delegate { status.Text = words; })); };
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string said; bool worked = false;
+            try { said = Guide.Demo(exe, say); worked = true; }
+            catch (Exception e) { said = "The demo did not run: " + e.Message; }
+            window.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (worked && Extras.Guide.StartsWith("on")) Extras.Guide += " shown";
+                guideSays = worked ? null : said;
+                busy = false; drawn = ""; status.Text = said; Refresh();
+            }));
+        });
+    }
+
     void Refresh()
     {
         uint id;
@@ -429,7 +481,7 @@ class Home
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
         bool agent = Extras.AgentMode, others = Account.ForOthers;
-        string now = "" + Extras.DoneSound + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + Account.Stale + saved + desktop + smooth + password + sound + hello + busy;
+        string now = "" + Extras.Guide + Extras.AgentNotices + Extras.DoneSound + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + Account.Stale + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -439,6 +491,7 @@ class Home
                 "Update", true, delegate { UpdateHelpers(); });
         if (page == 1) { Options(opens, onTop, picture, updates, separate); return; }
         if (page == 2) { AgentPage(agent, others); return; }
+        if (page == 0 && Extras.Guide.StartsWith("on")) GuideRows(desktop, hello && !password, Extras.AgentMode);
         Row("Second desktop", "Required. Lets Windows open the desktop that Box shows.", desktop, desktop ? "Turn off" : "Turn on", true,
             delegate { Elevate("desktop", !desktop, null); });
         Row("Smooth picture", "About 60 frames a second instead of 30.", smooth, smooth ? "Turn off" : "Turn on", true,
@@ -538,12 +591,7 @@ class Home
         if (chosen != null || others)
             Row("Helpers for other accounts", "Copies Box where " + (chosen ?? "other accounts") + " can run it. Needed for sound and Agent mode.", others,
                 others ? "Remove" : "Set up", true, delegate { Elevate("share", !others, null); });
-        Row("Connect an agent", "Copies the MCP settings to paste into Hermes, Claude Code or another agent.", null, "Copy", false, delegate
-        {
-            string exe = Process.GetCurrentProcess().MainModule.FileName.Replace("\\", "\\\\");
-            Clipboard.SetText("{\"mcpServers\": {\"box\": {\"command\": \"" + exe + "\", \"args\": [\"mcp\"]}}}");
-            status.Text = "Copied.";
-        });
+        Row("Connect an agent", "Copies the MCP settings to paste into Hermes, Claude Code or another agent.", null, "Copy", false, delegate { CopySettings(); });
         Section("Permissions");
         Row("Ask before risky steps", "Asks you before an agent deletes, sends, buys, installs and the like. It can miss some.", ask, ask ? "Turn off" : "Turn on", false,
             delegate { Extras.AskFirst = !ask; drawn = ""; Refresh(); });
@@ -561,6 +609,9 @@ class Home
         Row("Let agents start Box", "An agent may open Box and sign in with your saved password while you are away.", start, start ? "Turn off" : "Turn on", false,
             delegate { Extras.AgentStart = !start; drawn = ""; Refresh(); });
         bool resize = Extras.AgentResize;
+        bool notices = Extras.AgentNotices;
+        Row("Let agents read notifications", "Recent Windows notifications, which can hold messages and sign-in codes. Under your account that includes your own.", notices, notices ? "Turn off" : "Turn on", false,
+            delegate { Extras.AgentNotices = !notices; drawn = ""; Refresh(); });
         Row("Let agents resize Box", "An agent may change the size of your Box window to fit programs on its desktop.", resize, resize ? "Turn off" : "Turn on", false,
             delegate { Extras.AgentResize = !resize; drawn = ""; Refresh(); });
         Section("Watching");
@@ -622,6 +673,9 @@ class Home
             });
         pick.IsEnabled = !separate && !busy;
         Section("App");
+        bool guided = Extras.Guide.StartsWith("on");
+        Row("Setup guide", "Walks through setting up Box on the Set up tab.", guided, guided ? "Turn off" : "Turn on", false,
+            delegate { Extras.Guide = guided ? "off" : "on"; drawn = ""; Refresh(); });
         Row("Update notice", "Asks GitHub for the newest version when this screen opens. Nothing is downloaded.",
             updates, updates ? "Turn off" : "Turn on", false, delegate
             {
@@ -740,6 +794,7 @@ class Home
         string mode = args.Length > 0 ? args[0] : "";
         if (mode == "admin") return args.Length == 3 ? Settings.Admin(args[1], args[2] == "on") : 1;
         if (mode == "mcp") { Agent.Mcp(Console.OpenStandardInput(), Console.OpenStandardOutput()); return 0; }
+        if (mode == "demo") { try { Console.WriteLine(Guide.Demo(Process.GetCurrentProcess().MainModule.FileName, Console.WriteLine)); return 0; } catch (Exception e) { Console.WriteLine(e.Message); return 1; } }
         if (mode == "agent") { if (args.Length > 1 && args[1] == "launch") Agent.Launch(); else Agent.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
         if (mode == "sound") { Sound.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
         if (mode == "quiet") { Quiet.Start(); return 0; }

@@ -93,6 +93,8 @@ static partial class Desk
         {
             return Apart(delegate
             {
+                Word word;
+                if (spotted.TryGetValue(id, out word)) return "text \"" + word.Text + "\"";
                 AutomationElement e;
                 if (id != "" && refs.TryGetValue(id, out e)) return Describe(e);
                 return Describe(at == null ? AutomationElement.FocusedElement : AutomationElement.FromPoint(new System.Windows.Point(at.Value.X, at.Value.Y)));

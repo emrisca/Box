@@ -103,6 +103,29 @@ static class Target
             e.SuppressKeyPress = true; sent.Items.Add(message.Text); Set("sent", message.Text); message.Text = "";
         };
 
+        if (args.Length > 0 && args[0] == "game")   // words and shapes that are only pixels
+        {
+            var game = new Form { Text = "Box game", StartPosition = FormStartPosition.Manual, Location = new Point(60, 60), ClientSize = new Size(600, 360), BackColor = Color.Black };
+            bool started = false, loaded = false;
+            var title = new Font("Segoe UI", 20);
+            var wait = new Timer { Interval = 3000 };
+            wait.Tick += delegate { wait.Stop(); loaded = true; game.Invalidate(); };
+            game.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.DrawString("Start new game", title, Brushes.White, 40, 40);
+                e.Graphics.DrawString("Quit to desktop", title, Brushes.White, 40, 120);
+                if (loaded) { e.Graphics.DrawString("Loading finished", title, Brushes.White, 40, 220); e.Graphics.FillRectangle(Brushes.Lime, 440, 220, 100, 60); }
+            };
+            game.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (started || e.Y < 30 || e.Y > 100 || e.X < 30 || e.X > 320) return;
+                started = true; Set("game", "started"); wait.Start();
+            };
+            game.Shown += delegate { Set("ready", "yes"); game.Activate(); };
+            Application.Run(game);
+            return;
+        }
+
         form.Shown += delegate { Set("ready", "yes"); form.Activate(); };
         Application.Run(form);
     }

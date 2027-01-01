@@ -10,6 +10,7 @@ static class DevHost
     {
         var host = new AgentHost(Path.Combine(Application.StartupPath, "agent.log"), args.Length > 0 ? Account.Sid(args[0]) : null);   // the account Box is signed in as
         host.Silent = true;
+        host.Notifications = true;
         host.Commands = false;   // the tests check the blocks, whatever your switch says
         host.Trusted = Application.StartupPath;
         // Stands in for the question on your desktop: writes down what was asked, and denies anything saying "deny me".

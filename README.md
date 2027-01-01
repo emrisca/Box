@@ -15,7 +15,7 @@ It has its own windows, mouse and keyboard focus, so you can run a game, a long 
 You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 
 1. Download the zip from the [latest release](https://github.com/emrisca/Box/releases/latest) and extract it to a folder you will keep. Or download this repo and double-click `build.cmd`, which uses the compiler that ships with Windows.
-2. Open `Box.exe`. It is not signed, so the first time Windows says **Windows protected your PC**. Click **More info**, then **Run anyway**.
+2. Open `Box.exe`. It is not signed, so the first time Windows says **Windows protected your PC**. Click **More info**, then **Run anyway**. On a new PC the **Set up** tab walks you through it one step at a time, ending with an agent working in Box.
 3. Turn on **Second desktop**. The other switches are optional.
 4. When the light turns green, click **Start Box**. If Windows asks you to sign in, use your password, not your PIN.
 
@@ -45,6 +45,9 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 
 - Read a whole web page or document, including what is scrolled out of sight, and list its links.
 - Read text that is only a picture, as in games, images and videos, and click it. It uses the text recognition built into Windows, on your PC. It can misread small or unusual lettering.
+- Click words by name even when they are only a picture, and wait for words, a colour or a change to show on screen.
+- Keep short notes about a program or website, and get them back when it opens it (the `notes` folder next to Box).
+- Read recent Windows notifications, if you turn on **Let agents read notifications** (off). Under your own account that includes yours.
 - Open a page and get its text.
 - Flip Windows Settings switches, set the wallpaper or download a file. Downloading programs needs **Commands and files**.
 - List, install or remove apps. Installing and removing ask you first.
@@ -60,6 +63,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 
 ### Your side
 
+- The agent can ask you a question, or ask you to sign in, in a small window on your desktop. Never type a password there.
 - Your own mouse stays where you put it while an agent works.
 - Agents cannot see or do anything while your PC is locked; Box tells them so.
 - Replay pictures are kept small: the newest 200, at most 50 MB and a week old.

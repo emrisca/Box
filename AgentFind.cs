@@ -43,7 +43,13 @@ static partial class Desk
                 for (int i = 0; i < one.Count && i < 8; i++) said.Append('\n').Append(one[i][0]).Append(' ').Append(one[i][1]).Append(" \"").Append(one[i][2]).Append("\" @ ").Append(one[i][3]).Append(',').Append(one[i][4]);
                 throw new ArgumentException(said.ToString());
             }
-            if (clock.Elapsed.TotalSeconds > 5) throw new ArgumentException("nothing on screen is called \"" + name + "\"");
+            // Not a control: it may be words in a picture. Looked for after a second, so a page can finish loading first.
+            if (one.Count == 0 && clock.Elapsed.TotalSeconds > 1)
+            {
+                var pixels = Seen(name, Target(window), scale);
+                if (pixels != "") return pixels;
+            }
+            if (clock.Elapsed.TotalSeconds > 5) throw new ArgumentException("nothing on screen is called \"" + name + "\", as a control or as visible text");
             Thread.Sleep(300);
         }
     }

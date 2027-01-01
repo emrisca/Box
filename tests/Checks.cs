@@ -22,6 +22,7 @@ static class Checks
         Layout();
         Pictures();
         Commands();
+        NewThings();
         Switches();
         if (Array.IndexOf(args, "--ui") >= 0)
         {
@@ -29,6 +30,7 @@ static class Checks
             Popup();
             Player();
             Heard();
+            Questions();
             StartScreen();
         }
         Console.WriteLine(bad == 0 ? "ok   " + done + " checks" : bad + " of " + done + " checks failed");
@@ -176,6 +178,46 @@ static class Checks
         Desk.Run(new Dictionary<string, object> { { "command", "Start-Sleep 60" }, { "background", true } }, 10);
         var stopped = (string)Desk.Run(new Dictionary<string, object> { { "job", 2 }, { "stop", true } }, 10)["text"];
         Check(stopped.Contains("ended"), "it can be stopped: " + stopped);
+    }
+
+    static void NewThings()
+    {
+        Check(Guide.Next(false, false, false, "on") == Guide.Step.Desktop && Guide.Next(true, true, true, "on") == Guide.Step.Password
+            && Guide.Next(true, false, false, "on") == Guide.Step.AgentMode && Guide.Next(true, false, true, "on") == Guide.Step.Connect
+            && Guide.Next(true, false, true, "on copied") == Guide.Step.Show && Guide.Next(true, false, true, "on copied shown") == Guide.Step.Done, "the guide's steps come in order");
+        Check(Notes.Key(@"C:\Program Files\Steam\Steam.exe") == "steam" && Notes.Key("https://www.fmhy.net/x?y=1") == "fmhy.net" && Notes.Key(@"..\..\evil") == "evil" && Notes.Key("..") == "", "note names are safe");
+        var folder = Path.Combine(Path.GetTempPath(), "boxnotes" + Guid.NewGuid().ToString("N"));
+        Notes.Handle(folder, "Steam", "library is top left");
+        Check(Notes.Handle(folder, "steam.exe", "").Contains("top left") && Notes.Handle(folder, "", "").Contains("steam"), "a note comes back");
+        for (int i = 0; i < 100; i++) Notes.Handle(folder, "Steam", new string('x', 90) + " " + i);
+        var kept = Notes.Read(folder, "Steam");
+        Check(kept.Length <= 4000 && kept.Contains(" 99") && !kept.Contains("top left"), "old notes make room: " + kept.Length);
+        Directory.Delete(folder, true);
+        Check(Notices.Words("<toast><visual><binding><text>Anna</text><text>Lunch &amp; coffee?</text></binding></visual></toast>") == "Anna | Lunch & coffee?", "a notification's words");
+        Check(Notices.Read("zzz-nothing-says-this").Contains("o "), "the notification list can be read");
+        Check(Desk.Near(Color.FromArgb(10, 250, 10), Color.Lime) && !Desk.Near(Color.Green, Color.Lime), "colours that are close enough");
+        var line = new Desk.Word { Text = "Press Start game now", Box = new Rectangle(0, 0, 200, 20), Parts = new List<Desk.Word> {
+            new Desk.Word { Text = "Press", Box = new Rectangle(0, 0, 40, 20) }, new Desk.Word { Text = "Start", Box = new Rectangle(50, 0, 40, 20) },
+            new Desk.Word { Text = "game!", Box = new Rectangle(100, 0, 40, 20) }, new Desk.Word { Text = "now", Box = new Rectangle(150, 0, 30, 20) } } };
+        var lines = new List<Desk.Word> { line };
+        var spots = Desk.Spots(lines, "start game");
+        Check(spots.Count == 1 && spots[0].Box == new Rectangle(50, 0, 90, 20), "words inside a line are located");
+        Check(Desk.Spots(lines, "tart").Count == 0 && Desk.Spots(lines, "").Count == 0, "parts of words do not count");
+    }
+
+    // The question window for real, answered by pressing its own button.
+    static void Questions()
+    {
+        var window = Question.Open("Which colour?", new List<string> { "Red", "Blue" });
+        Check(window != null && !window.Settled.WaitOne(300), "the question waits for an answer");
+        window.Invoke(new Action(delegate
+        {
+            foreach (Control stack in window.Controls) foreach (Control c in stack.Controls) if (c is Button && c.Text == "Blue") ((Button)c).PerformClick();
+        }));
+        Check(window.Settled.WaitOne(3000) && window.Answer == "Blue", "the answer comes back");
+        window = Question.Open("Anything?", new List<string>());
+        window.Withdraw();
+        Check(window.Settled.WaitOne(3000) && window.Answer == null, "withdrawn means no answer");
     }
 
     // The Set up switches: your own ones for real, then put back; the machine-wide ones against a scratch key.

@@ -20,6 +20,9 @@ static class Extras
             if (value == "") k.DeleteValue(name, false); else k.SetValue(name, value);
     }
 
+    public static bool AgentNotices { get { return Get("AgentNotices") == "1"; } set { Set("AgentNotices", value ? "1" : ""); } }
+    // The first-run guide: "" not decided yet, "off", or "on" with what has been done ("on copied shown").
+    public static string Guide { get { return Get("Guide"); } set { Set("Guide", value); } }
     public static bool OnTop { get { return Get("OnTop") == "1"; } set { Set("OnTop", value ? "1" : ""); } }
     public static string ThemeId { get { return Get("Theme"); } set { Set("Theme", value); } }
     // The most pixels the second desktop may have: "" to match the window, or "1440", "1080", "720". A lower

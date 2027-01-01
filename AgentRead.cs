@@ -14,7 +14,7 @@ using Message = System.Collections.Generic.Dictionary<string, object>;
 
 static partial class Desk
 {
-    public class Word { public string Text; public Rectangle Box; }
+    public class Word { public string Text; public Rectangle Box; public List<Word> Parts; }
 
     [ComImport, Guid("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IByteAccess { void GetBuffer(out IntPtr buffer, out uint length); }
@@ -64,17 +64,86 @@ static partial class Desk
             foreach (var line in Done(engine.RecognizeAsync(bitmap)).Lines)
             {
                 var around = Rectangle.Empty;
+                var parts = new List<Word>();
                 foreach (var word in line.Words)
                 {
                     var r = word.BoundingRect;
                     var box = new Rectangle((int)(r.X / grow), (int)(r.Y / grow), (int)(r.Width / grow), (int)(r.Height / grow));
                     around = around.IsEmpty ? box : Rectangle.Union(around, box);
+                    parts.Add(new Word { Text = word.Text, Box = box });
                 }
-                found.Add(new Word { Text = line.Text, Box = around });
+                found.Add(new Word { Text = line.Text, Box = around, Parts = parts });
             }
         }
         return found;
     }
+
+    // Letters and digits only, so "Start game!" matches "start game".
+    static string Plain(string text) { return System.Text.RegularExpressions.Regex.Replace(text.ToLowerInvariant(), @"[^\p{L}\p{Nd}]", ""); }
+
+    // Where these words are written: whole words of one line, however long the line is around them.
+    public static List<Word> Spots(List<Word> lines, string wanted)
+    {
+        var found = new List<Word>();
+        string goal = Plain(wanted);
+        if (goal == "") return found;
+        foreach (var line in lines)
+            for (int from = 0; from < line.Parts.Count; from++)
+            {
+                string got = ""; var box = Rectangle.Empty; int to = from;
+                for (; to < line.Parts.Count && got.Length < goal.Length; to++)
+                {
+                    got += Plain(line.Parts[to].Text);
+                    box = box.IsEmpty ? line.Parts[to].Box : Rectangle.Union(box, line.Parts[to].Box);
+                }
+                if (got != goal) continue;
+                found.Add(new Word { Text = line.Text, Box = box });
+                from = to - 1;
+            }
+        // a line that is exactly the words wins over the words inside a sentence
+        var exact = found.FindAll(w => Plain(w.Text) == goal);
+        return exact.Count > 0 ? exact : found;
+    }
+
+    static List<Word> OnScreen(Rectangle part)
+    {
+        using (var picture = new Bitmap(part.Width, part.Height, PixelFormat.Format32bppArgb))
+        {
+            using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(part.Location, System.Drawing.Point.Empty, part.Size);
+            var lines = Lines(picture);
+            foreach (var line in lines)
+            {
+                line.Box.Offset(part.Location);
+                foreach (var word in line.Parts) word.Box.Offset(part.Location);
+            }
+            return lines;
+        }
+    }
+
+    // A ref for words that exist only as pixels, so a click can use them like a control. Empty if they are not there.
+    static string Seen(string name, IntPtr window, double scale)
+    {
+        var screen = new Rectangle(System.Drawing.Point.Empty, Agent.Desktop_().Size);
+        var part = window == IntPtr.Zero ? screen : Rectangle.Intersect(screen, Seen(window));
+        if (part.Width < 8 || part.Height < 8) return "";
+        List<Word> spots;
+        try { spots = Spots(OnScreen(part), name); }
+        catch (Exception) { return ""; }   // no text recognition for this language
+        if (spots.Count == 0) return "";
+        if (spots.Count > 1)
+        {
+            var said = new StringBuilder(spots.Count + " places on screen say \"" + name + "\"; click one with x and y:");
+            for (int i = 0; i < spots.Count && i < 8; i++)
+                said.Append('\n').Append(spots[i].Text).Append(" @ ").Append((int)((spots[i].Box.X + spots[i].Box.Width / 2) * scale)).Append(',').Append((int)((spots[i].Box.Y + spots[i].Box.Height / 2) * scale));
+            throw new ArgumentException(said.ToString());
+        }
+        var b = spots[0].Box;
+        var id = "p" + (++pictured);
+        spotted[id] = new Word { Text = name, Box = b };
+        return id;
+    }
+    static readonly Dictionary<string, Word> spotted = new Dictionary<string, Word>();
+    static int pictured;
 
     // window: only that window. x, y, width, height: only that part, in screenshot pixels. find: only matching lines.
     public static Message ReadPicture(Message m, double scale)
