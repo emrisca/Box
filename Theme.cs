@@ -1,6 +1,7 @@
 // Box's looks. The windows are written in the Midnight colours; Paint swaps in the chosen theme.
 // "sunflower" and "sunflower-ink" are based on the sunflower-riso-green theme, including its flower;
-// "tartan" is based on tartan-knight-mono, including its tartan wallpaper and knight.
+// "tartan" is based on tartan-knight-mono, including its tartan wallpaper and knight;
+// "grove" is based on amber-dither-grove, including its dithered tree and monitor.
 using System;
 using System.IO;
 using System.Reflection;
@@ -25,6 +26,8 @@ class Theme
             Dim = "#A9BBA9", Hover = "#29382F", Font = Mono, Header = "sunflower" },
         new Theme { Id = "tartan", Name = "Tartan Knight", Back = "#F3F2F0", Fore = "#1C1C1C", Bar = "#DAD9D8", Card = "#ADACAB", Line = "#111111",
             Dim = "#3A4F47", Hover = "#DAD9D8", Font = Mono, Header = "knight" },
+        new Theme { Id = "grove", Name = "Amber Grove", Back = "#180A00", Fore = "#FFC21A", Bar = "#231003", Card = "#3D2208", Line = "#A8621A",
+            Dim = "#E08E1F", Hover = "#3D2208", Font = Mono, Header = "grove" },
     };
 
     public static Theme Now
@@ -86,6 +89,19 @@ class Theme
                 var grey = part[1] == "#adacab" ? "#6F6E6C" : part[1] == "#dad9d8" ? "#BDBCBA" : part[1];
                 drawing.Children.Add(new Media.GeometryDrawing(null, new Media.Pen(Brush(grey), 1), Media.Geometry.Parse(part[2])));
             }
+        var image = new Media.DrawingImage(drawing);
+        image.Freeze();
+        return image;
+    }
+
+    // The grove: one line of one-pixel-high amber runs on an 800x450 sheet.
+    public static Media.ImageSource Grove()
+    {
+        var drawing = new Media.DrawingGroup();
+        drawing.Children.Add(new Media.GeometryDrawing(Media.Brushes.Transparent, null, new Media.RectangleGeometry(new System.Windows.Rect(0, 0, 800, 450))));
+        using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("grove.txt")))
+            drawing.Children.Add(new Media.GeometryDrawing(null, new Media.Pen(Brush("#FF9B10"), 1.02), Media.Geometry.Parse(reader.ReadLine())));
+        drawing.Transform = new Media.TranslateTransform(0, 0.5);
         var image = new Media.DrawingImage(drawing);
         image.Freeze();
         return image;

@@ -300,6 +300,8 @@ class Home
             var flower = (Border)window.FindName("Flower");
             if (Theme.Now.Header == "sunflower")
                 flower.Background = new ImageBrush(Theme.Art()) { Stretch = Stretch.Uniform, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(885, 235, 960, 870) };
+            else if (Theme.Now.Header == "grove")
+                flower.Background = new ImageBrush(Theme.Grove()) { Stretch = Stretch.Uniform, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(500, 95, 300, 273) };
             else
             {
                 // The knight from the waist up, over tartan that runs faintly behind everything.
