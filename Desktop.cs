@@ -350,7 +350,7 @@ static class Desktop
         {
             bool busy = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
             mark.Text = host.Stopped ? "Agent stopped - allow" : busy ? "Agent working - STOP" : host.HasHands ? "Agent ready - stop" : "Agent mode (not ready)";
-            mark.ForeColor = host.Stopped || busy ? Color.FromArgb(255, 176, 32) : Theme.Gdi(Theme.Now.Dim);
+            mark.ForeColor = host.Stopped || busy ? (Theme.Now.Light ? Color.FromArgb(150, 80, 0) : Color.FromArgb(255, 176, 32)) : Theme.Gdi(Theme.Now.Dim);
         };
         look.Start();
         form.Disposed += delegate { look.Dispose(); };

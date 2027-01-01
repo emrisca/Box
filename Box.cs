@@ -295,10 +295,19 @@ class Home
         tabs[1].Click += delegate { tab(1); };
         tabs[2].Click += delegate { tab(2); };
         tab(openPage);
-        if (Theme.Now.Flower)
+        if (Theme.Now.Header != null)
         {
             var flower = (Border)window.FindName("Flower");
-            flower.Background = new ImageBrush(Theme.Art()) { Stretch = Stretch.Uniform, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(885, 235, 960, 870) };
+            if (Theme.Now.Header == "sunflower")
+                flower.Background = new ImageBrush(Theme.Art()) { Stretch = Stretch.Uniform, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(885, 235, 960, 870) };
+            else
+            {
+                // The knight from the waist up, over tartan that runs faintly behind everything.
+                flower.Background = new ImageBrush(Theme.Knight()) { Stretch = Stretch.Uniform, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, 330, 300) };
+                var wall = new System.Windows.Shapes.Rectangle { Fill = Theme.Tartan(), Opacity = 0.35, IsHitTestVisible = false };
+                var behind = (Grid)flower.Parent;
+                behind.Children.Insert(0, wall);
+            }
             flower.Visibility = Visibility.Visible;
             var why = (TextBlock)window.FindName("Why");   // kept narrow, so the words stay off the petals
             why.MaxWidth = 270; why.HorizontalAlignment = HorizontalAlignment.Left;

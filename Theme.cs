@@ -1,5 +1,6 @@
 // Box's looks. The windows are written in the Midnight colours; Paint swaps in the chosen theme.
-// "sunflower" and "sunflower-ink" are based on the sunflower-riso-green theme, including its flower.
+// "sunflower" and "sunflower-ink" are based on the sunflower-riso-green theme, including its flower;
+// "tartan" is based on tartan-knight-mono, including its tartan wallpaper and knight.
 using System;
 using System.IO;
 using System.Reflection;
@@ -10,7 +11,7 @@ class Theme
 {
     public string Id, Name, Back, Fore, Bar, Card, Line, Dim, Hover, Font;
     public int Radius;
-    public bool Flower;
+    public string Header;   // the picture behind the header: null, "sunflower" or "knight"
 
     const string Sans = "Segoe UI Variable Text, Segoe UI", Mono = "IBM Plex Mono, Cascadia Mono, Consolas";
 
@@ -19,9 +20,11 @@ class Theme
         new Theme { Id = "midnight", Name = "Midnight", Back = "#000000", Fore = "#FFFFFF", Bar = "#0C0C0C", Card = "#262626", Line = "#333333",
             Dim = "#9A9A9A", Hover = "#282828", Font = Sans, Radius = 8 },
         new Theme { Id = "sunflower", Name = "Sunflower", Back = "#446A59", Fore = "#ECE5D2", Bar = "#1D1D1B", Card = "#050A08", Line = "#111111",
-            Dim = "#D3DACB", Hover = "#29382F", Font = Mono, Flower = true },
+            Dim = "#D3DACB", Hover = "#29382F", Font = Mono, Header = "sunflower" },
         new Theme { Id = "sunflower-ink", Name = "Sunflower Ink", Back = "#1D1D1B", Fore = "#ECE5D2", Bar = "#111613", Card = "#446958", Line = "#446958",
-            Dim = "#A9BBA9", Hover = "#29382F", Font = Mono, Flower = true },
+            Dim = "#A9BBA9", Hover = "#29382F", Font = Mono, Header = "sunflower" },
+        new Theme { Id = "tartan", Name = "Tartan Knight", Back = "#F3F2F0", Fore = "#1C1C1C", Bar = "#DAD9D8", Card = "#ADACAB", Line = "#111111",
+            Dim = "#3A4F47", Hover = "#DAD9D8", Font = Mono, Header = "knight" },
     };
 
     public static Theme Now
@@ -50,6 +53,52 @@ class Theme
 
     public static Media.Brush Brush(string colour) { return new Media.SolidColorBrush((Media.Color)Media.ColorConverter.ConvertFromString(colour)); }
     public static System.Drawing.Color Gdi(string colour) { return System.Drawing.ColorTranslator.FromHtml(colour); }
+
+    // Pale backgrounds need darker warning colours.
+    public bool Light { get { return Gdi(Back).GetBrightness() > 0.6f; } }
+
+    // The tartan wallpaper, one 200x200 tile: "t" lines fill it, "h" lines repeat the weave in thin stripes on top.
+    public static Media.Brush Tartan()
+    {
+        var tile = new Media.DrawingGroup(); var weave = new Media.DrawingGroup();
+        var stripes = new Media.GeometryGroup();
+        for (int y = 0; y < 200; y += 5) stripes.Children.Add(new Media.RectangleGeometry(new System.Windows.Rect(0, y + 2.5, 200, 2.5)));
+        weave.ClipGeometry = stripes;
+        foreach (var part in Lines("tartan.txt"))
+            if (part[0] != "k") (part[0] == "t" ? tile : weave).Children.Add(new Media.GeometryDrawing(Brush(part[1]), null, Media.Geometry.Parse(part[2])));
+        tile.Children.Add(weave);
+        tile.ClipGeometry = new Media.RectangleGeometry(new System.Windows.Rect(0, 0, 200, 200));
+        var brush = new Media.DrawingBrush(tile) { TileMode = Media.TileMode.Tile, Stretch = Media.Stretch.Fill,
+            ViewportUnits = Media.BrushMappingMode.Absolute, Viewport = new System.Windows.Rect(0, 0, 100, 100) };
+        brush.Freeze();
+        return brush;
+    }
+
+    // The knight: one-pixel-high runs in three greys on a 330x518 sheet, the "k" lines.
+    public static Media.ImageSource Knight()
+    {
+        var drawing = new Media.DrawingGroup();
+        drawing.Children.Add(new Media.GeometryDrawing(Media.Brushes.Transparent, null, new Media.RectangleGeometry(new System.Windows.Rect(0, 0, 330, 518))));
+        foreach (var part in Lines("tartan.txt"))
+            if (part[0] == "k")
+            {
+                // Darker than the original greys, so he stands out from the tartan at this small size.
+                var grey = part[1] == "#adacab" ? "#6F6E6C" : part[1] == "#dad9d8" ? "#BDBCBA" : part[1];
+                drawing.Children.Add(new Media.GeometryDrawing(null, new Media.Pen(Brush(grey), 1), Media.Geometry.Parse(part[2])));
+            }
+        var image = new Media.DrawingImage(drawing);
+        image.Freeze();
+        return image;
+    }
+
+    static System.Collections.Generic.IEnumerable<string[]> Lines(string resource)
+    {
+        using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)))
+        {
+            string line;
+            while ((line = reader.ReadLine()) != null) yield return line.Split(new[] { ' ' }, 3);
+        }
+    }
 
     // The theme's sunflower: three-ink paths on a 2000x1125 sheet, one "ink path" per line.
     public static Media.ImageSource Art()
