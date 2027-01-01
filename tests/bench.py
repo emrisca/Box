@@ -62,6 +62,8 @@ def dev():
     flags = [os.path.join(net, "csc.exe"), "/nologo", "/lib:" + net + "\\WPF"]
     flags += ["/r:%s.dll" % r for r in ("PresentationFramework", "PresentationCore", "WindowsBase", "System.Xaml", "System.Windows.Forms",
               "System.Drawing", "System.Core", "System.Security", "Microsoft.CSharp", "System.Web.Extensions", "UIAutomationClient", "UIAutomationTypes")]
+    flags += ["/r:System.Runtime.dll", "/r:System.Runtime.WindowsRuntime.dll"] + ["/r:" + os.path.join(os.environ["WINDIR"], r"System32\WinMetadata", "Windows.%s.winmd" % n)
+                                                                                   for n in ("Foundation", "Graphics", "Media", "Globalization")]
     flags += ["/resource:%s,%s.txt" % (os.path.join(ROOT, "assets", n + ".txt"), n) for n in ("sunflower", "tartan", "grove")]
     flags += ["/resource:%s,done.wav" % os.path.join(ROOT, "assets", "done.wav")]
     box, host = os.path.join(folder, "boxdev.exe"), os.path.join(folder, "boxdevhost.exe")
@@ -488,6 +490,31 @@ def gates(a):
     assert a.error, "switches changed with no page named"
 
 
+def read_pixels(a):
+    """Text that exists only as pixels is read, with where to click it."""
+    said = a("read_picture", find="report|Open dialog")
+    assert "report" in said and "Open dialog" in said, said
+    x, y = map(int, re.search(r"Open dialog @ (\d+),(\d+)", said).groups())
+    a("click", x=x, y=y)
+    assert "Question" in a("list_windows"), "the place it gave did not open the dialog"
+
+
+def frozen(a):
+    """A program that stops answering is marked, and can be ended after asking."""
+    a("open", target=TARGET, arguments="freeze")
+    time.sleep(3)
+    listed = a("list_windows")
+    window = re.search(r"(\d+) \| target \| Frozen bench", listed).group(1)
+    a("click", x=int(450 * float(os.environ["BENCH_SCALE"])), y=int(300 * float(os.environ["BENCH_SCALE"])))
+    time.sleep(6)
+    listed = a("list_windows")
+    assert "not responding" in listed.lower(), listed
+    window = re.search(r"(\d+) \| \w+ \| Frozen bench", listed).group(1)
+    said = a("window", id=window, do="end")
+    assert not a.error and "Ended target" in said, said
+    assert "Frozen bench" not in a("list_windows"), "still there"
+
+
 def press(button, shots):
     """Waits for Box's Allow/Deny window on your desktop and presses one of its buttons."""
     import ctypes
@@ -544,7 +571,7 @@ def real_popups(a):
     expect("sent", "asked first")
 
 
-TASKS = [gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+TASKS = [read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 

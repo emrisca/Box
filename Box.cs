@@ -125,6 +125,7 @@ static class Settings
                     k.SetValue(HelloValue, on ? 0 : 2, RegistryValueKind.DWord);
             if (what == "account") return on ? Account.Add() : Account.Remove();
             if (what == "share") { if (on) Account.Share(); else Account.Unshare(); }
+            if (what == "refresh") { Account.Share(); return SignOut(); }
             if (what == "all" && !on && Account.Name == null) Account.Unshare();
             if (what == "signout") return SignOut();
             return 0;
@@ -394,12 +395,25 @@ class Home
             {
                 if (ok && then != null) then();
                 if (ok && what == "share" && on) said = "Done. Sign out of Box and start it again to use the new helpers.";
+                if (ok && what == "refresh") said = "Helpers updated and Box signed out. Press Start Box to use them.";
                 if (ok && what == "smooth") said = "Done. Sign out of Box and start it again to see the change.";
                 if (ok && what == "password" && on) said = "Done. Now lock your PC (Win+L) and sign in once with your password.";
                 if (ok && what == "account" && on) said = "Account ready. Sign out of Box if it is running, then Start Box. Install and sign in to your programs inside it the first time.";
                 busy = false; drawn = ""; status.Text = said; Refresh();
             }));
         });
+    }
+
+    // One prompt does both: copy the new helpers, and sign out of Box so they are the ones that start next.
+    void UpdateHelpers()
+    {
+        uint id;
+        bool running = Native.WTSGetChildSessionId(out id) && id != uint.MaxValue;
+        var answer = !running ? MessageBoxResult.No : MessageBox.Show(window,
+            "The new helpers start the next time you sign in to Box.\n\nSign out of Box now too? Save your work in Box first: signing out closes everything in it.",
+            "Box", MessageBoxButton.YesNoCancel, MessageBoxImage.None, MessageBoxResult.No);
+        if (answer == MessageBoxResult.Cancel) return;
+        Elevate(answer == MessageBoxResult.Yes ? "refresh" : "share", true, null);
     }
 
     void Refresh()
@@ -422,7 +436,7 @@ class Home
         window.Dispatcher.BeginInvoke(new Action(Fit), DispatcherPriority.Loaded);   // once the rows are in
         if (Account.Stale)   // on every tab, above everything else
             Row("Helpers are out of date", "Box has changed since it was copied for other accounts, so they still run the old one. Afterwards, sign out of Box and start it again.", null,
-                "Update", true, delegate { Elevate("share", true, null); });
+                "Update", true, delegate { UpdateHelpers(); });
         if (page == 1) { Options(opens, onTop, picture, updates, separate); return; }
         if (page == 2) { AgentPage(agent, others); return; }
         Row("Second desktop", "Required. Lets Windows open the desktop that Box shows.", desktop, desktop ? "Turn off" : "Turn on", true,
@@ -440,7 +454,7 @@ class Home
             delegate
             {
                 if (account == null) Elevate("account", true, delegate { Account.Use(true); });
-                else if (!current) Elevate("share", true, null);
+                else if (!current) UpdateHelpers();
                 else { Account.Use(Account.Chosen != account); drawn = ""; status.Text = "Sign out of Box before starting it again."; Refresh(); }
             });
         if (account != null)

@@ -51,6 +51,8 @@ static partial class Desk
         return "Windows dialog with no title, such as SmartScreen (take a screenshot)";
     }
 
+    public static string TitleOf(IntPtr window) { return Title(window); }
+
     public static string FrontTitle() { return Title(GetForegroundWindow()); }
 
     // ------------------------------------------------------------ windows
@@ -79,7 +81,7 @@ static partial class Desk
             RECT r; GetWindowRect(w, out r);
             lines.Append((long)w).Append(" | ").Append(program).Append(" | ").Append(Title(w)).Append(" | ")
                 .Append(IsIconic(w) ? "minimized" : (int)(r.Left * scale) + "," + (int)(r.Top * scale) + "," + (int)((r.Right - r.Left) * scale) + "," + (int)((r.Bottom - r.Top) * scale))
-                .Append(w == front ? " (in front)" : "").Append('\n');
+                .Append(w == front ? " (in front)" : "").Append(IsHungAppWindow(w) ? " (not responding)" : "").Append('\n');
         }
         return new Message { { "ok", true }, { "text", lines.ToString() } };
     }
@@ -102,7 +104,7 @@ static partial class Desk
         else if (what == "move")
             SetWindowPos(w, IntPtr.Zero, (int)(Agent.Number(m, "x") / scale), (int)(Agent.Number(m, "y") / scale),
                 (int)(Agent.Number(m, "width") / scale), (int)(Agent.Number(m, "height") / scale), 0x14);
-        else throw new ArgumentException("do must be focus, close, minimize, maximize, restore or move");
+        else throw new ArgumentException("do must be focus, close, minimize, maximize, restore, move or end");
     }
 
     // ------------------------------------------------------------ the screen as controls
@@ -138,7 +140,9 @@ static partial class Desk
     {
         T result = default(T); Exception failed = null;
         var thread = new Thread(delegate() { try { result = work(); } catch (Exception e) { failed = e; } }) { IsBackground = true };
-        thread.Start(); thread.Join();
+        thread.Start();
+        // A frozen program never answers these questions; do not freeze with it.
+        if (!thread.Join(8000)) throw new Exception("that program did not answer; it may be frozen (window with do: end ends it)");
         if (failed != null) throw new Exception(failed.Message);
         return result;
     }
@@ -156,6 +160,7 @@ static partial class Desk
     {
         IntPtr handle = Target(window);
         if (handle == IntPtr.Zero) throw new Exception("no window is in front; pass window (an id from list_windows, taskbar or desktop)");
+        NotFrozen(handle);
         return Apart(delegate
         {
             var keep = new CacheRequest { AutomationElementMode = AutomationElementMode.Full };
@@ -372,6 +377,7 @@ static partial class Desk
     // ------------------------------------------------------------ commands and files
     public static Message Run(Message m, int seconds)
     {
+        if (Agent.Text(m, "job") != "") return new Message { { "ok", true }, { "text", Check(Agent.Number(m, "job"), Agent.Text(m, "stop") == "True") } };
         string command = Agent.Text(m, "command");
         bool cmd = Agent.Text(m, "shell") == "cmd";
         var start = new ProcessStartInfo(cmd ? "cmd.exe" : "powershell.exe", cmd ? "/d /s /c \"" + command + "\""
@@ -380,6 +386,7 @@ static partial class Desk
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
           WorkingDirectory = Agent.Text(m, "folder") != "" ? Agent.Text(m, "folder") : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
         if (!cmd) { start.StandardOutputEncoding = Encoding.UTF8; start.StandardErrorEncoding = Encoding.UTF8; }
+        if (Agent.Text(m, "background") == "True") return new Message { { "ok", true }, { "text", Start(start) } };
         var said = new StringBuilder();
         DataReceivedEventHandler take = delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) lock (said) if (said.Length < 200000) said.AppendLine(e.Data); };
         using (var p = new Process { StartInfo = start })

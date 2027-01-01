@@ -176,6 +176,7 @@ static class Agent
         if (late != "") changes["text"] = changes["text"] + late;
         if (nothing != null) changes["text"] = nothing + "\n" + changes["text"];
         if (action == "arrange") changes["text"] = answer["text"];
+        else if (answer.ContainsKey("text")) changes["text"] = answer["text"] + "\n" + changes["text"];
         var after = tell ? Desk.Look() : null;
         if (tell && after.Front == before.Front)
         {
@@ -226,7 +227,11 @@ static class Agent
                 var listed = Desk.List(Scale());
                 if (!Desk.Ready()) listed["text"] += "Box is still settling after sign in: Quiet start is closing startup programs.\n";
                 return listed;
-            case "window": Desk.Window(m, Scale()); return done;
+            case "window":
+                if (Text(m, "do") == "end") return new Message { { "ok", true }, { "text", Desk.End(new IntPtr(long.Parse(Text(m, "id")))) } };
+                Desk.Window(m, Scale()); return done;
+            case "title": return new Message { { "name", Desk.TitleOf(new IntPtr(long.Parse(Text(m, "id")))) } };
+            case "read_picture": return Desk.ReadPicture(m, Scale());
             case "arrange": return Desk.Arrange(m, Scale());
             case "wait_for":
                 if (Text(m, "loaded") != "True" || Text(m, "window") + Text(m, "text") != "") Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m), Text(m, "gone") == "True");
@@ -408,6 +413,7 @@ static class Agent
             Tool("screenshot", "See the Box desktop (about 1200 tokens). small: half size. changed: only what changed since the last picture. x,y,width,height: just that part. Positions for the other tools are pixels of the full picture.", "small?:boolean changed?:boolean x?:integer y?:integer width?:integer height?:integer"),
             Tool("read_screen", "List the controls in the front window by name, each with a ref for click. Cheaper than a screenshot. window: an id from list_windows, taskbar or desktop. find: only controls containing this text.", "window?:string find?:string"),
             Tool("read_text", "The whole text of the page or document in a window, including what is scrolled out of sight: use it to read web pages. find: only lines containing this; separate several with |. links: true lists the links with their addresses instead. offset continues a long page.", "window?:string find?:string links?:boolean offset?:integer"),
+            Tool("read_picture", "Read the text shown as pixels (games, images, videos, programs where read_screen finds nothing), each line with where to click it. window: an id, or x,y,width,height for part of the screen. find: only lines containing this; separate several with |.", "window?:string x?:integer y?:integer width?:integer height?:integer find?:string"),
             Tool("write_result", "Save a text file for the user (.txt, .md, .csv or .json) in the drop box's out folder. Needs no permission. append: true adds to it.", "name:string text:string append?:boolean"),
             Tool("done", "Call once when the task you were given is finished: the user hears a chime and sees your message. failed: true if you could not finish it.", "message?:string failed?:boolean"),
             Tool("settings", "Read or set the switches on a Windows Settings page in one call. page: such as notifications, privacy-general, taskbar, personalization-start, search-permissions, gaming-gamebar. on and off: parts of switch names. Give neither to list them. Use this instead of clicking through Settings.", "page?:string on?:strings off?:strings"),
@@ -424,10 +430,10 @@ static class Agent
             Tool("open", "Open a program, file, folder or web address in Box. read: true also returns the text once it has loaded (find filters it), so a web page takes one call." + After, "target:string arguments?:string read?:boolean find?:string note?:string screenshot?:boolean"),
             Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. Up to 60 seconds.", "gone?:boolean loaded?:boolean window?:string text?:string seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
-            Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore or move (with x, y, width, height)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
+            Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore, move (with x, y, width, height) or end (force a frozen program to quit, losing unsaved work; asks the user)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
             Tool("arrange", "Tile windows: the pointer drags each into place. windows: ids or parts of titles, in order left to right, top to bottom. layout: grid (default; 4 windows make 2x2), columns or rows. note: shown beside the pointer.", "windows:strings layout?:string note?:string screenshot?:boolean"),
             Tool("resize_desktop", "Change the size of the Box desktop, for windows that will not fit. size: full (the user's whole screen) or normal (1280x720), or give width and height. Needs the user's permission.", "size?:string width?:integer height?:integer note?:string"),
-            Tool("run", "Run a PowerShell command (or shell: cmd) in Box and get its output. Up to 120 seconds. Needs 'Commands and files' turned on by the user.", "command:string shell?:string folder?:string seconds?:integer"),
+            Tool("run", "Run a PowerShell command (or shell: cmd) in Box and get its output. Up to 120 seconds. For longer ones give background: true, then call again with job for new output (stop: true ends it). Needs 'Commands and files' turned on by the user.", "command?:string shell?:string folder?:string seconds?:integer background?:boolean job?:integer stop?:boolean"),
             Tool("read_file", "Read a text file, 30000 characters at a time. Needs 'Commands and files'.", "path:string offset?:integer"),
             Tool("write_file", "Write a text file; append: true adds to it. Needs 'Commands and files'.", "path:string content:string append?:boolean"),
             Tool("files", "The drop box: files the user left for you, and the folder to put results in.", ""),
@@ -784,7 +790,7 @@ class AgentHost
             case "scroll": return "Scrolling";
             case "drag": return "Dragging";
             case "wait_for": return "Waiting";
-            case "screenshot": case "read_screen": case "read_text": case "list_windows": return "Looking";
+            case "screenshot": case "read_screen": case "read_text": case "read_picture": case "list_windows": return "Looking";
             default: return "Working";
         }
     }
@@ -825,6 +831,8 @@ class AgentHost
         if (action == "set_wallpaper" && !Account.InUse) return "Change the wallpaper. Box signs in as you, so your own desktop changes too";
         if (action == "settings" && (request.ContainsKey("on") || request.ContainsKey("off")) && Risk.Guarded(Agent.Text(request, "page"), Switched(request)))
             return "Change switches on the " + Agent.Text(request, "page") + " settings page";
+        if (action == "window" && Agent.Text(request, "do") == "end")
+            return "End the program \"" + Agent.Text(ToHands(new Message { { "action", "title" }, { "id", Agent.Text(request, "id") } }, "title"), "name") + "\". Anything it has not saved is lost";
         if (action == "run") { string command = Agent.Text(request, "command"); return Risk.Command(command) ? "Run: " + command : null; }
         if (action == "write_file")
         {

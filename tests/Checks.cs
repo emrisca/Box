@@ -20,6 +20,8 @@ static class Checks
         Rules();
         Files();
         Layout();
+        Pictures();
+        Commands();
         Switches();
         if (Array.IndexOf(args, "--ui") >= 0)
         {
@@ -134,6 +136,46 @@ static class Checks
             Home.ShortScreen = 0;
         }
         finally { Extras.ThemeId = before; }
+    }
+
+    static void Pictures()
+    {
+        using (var picture = new Bitmap(520, 140))
+        {
+            using (var g = Graphics.FromImage(picture))
+            using (var font = new Font("Segoe UI", 20))
+            {
+                g.Clear(Color.Black);
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.DrawString("Start new game", font, Brushes.White, 40, 20);
+                g.DrawString("Quit to desktop", font, Brushes.White, 40, 80);
+            }
+            try
+            {
+                var lines = Desk.Lines(picture);
+                Check(lines.Count == 2 && lines[0].Text == "Start new game" && lines[1].Text == "Quit to desktop", "text is read from a picture: " + string.Join(" / ", lines.ConvertAll(l => l.Text)));
+                Check(lines.Count == 2 && lines[0].Box.Contains(100, 40) && lines[1].Box.Y > lines[0].Box.Bottom - 5, "with where each line is");
+            }
+            catch (Exception e)
+            {
+                if (!e.Message.Contains("no text recognition")) throw;
+                Console.WriteLine("skip reading pictures: " + e.Message);   // a build server without a language pack
+            }
+        }
+    }
+
+    static void Commands()
+    {
+        Check(!Desk.MayEnd("explorer") && !Desk.MayEnd("Box") && !Desk.MayEnd("csrss") && Desk.MayEnd("notepad"), "what may be ended");
+        var said = (string)Desk.Run(new Dictionary<string, object> { { "command", "echo one; Start-Sleep 2; echo two" }, { "background", true } }, 10)["text"];
+        Check(said.StartsWith("Started as job 1"), "a background command starts at once: " + said);
+        var ask = new Dictionary<string, object> { { "job", 1 } };
+        var all = "";
+        for (int i = 0; i < 60 && !all.Contains("ended"); i++) { System.Threading.Thread.Sleep(250); all += (string)Desk.Run(ask, 10)["text"]; }
+        Check(all.Contains("one") && all.Contains("two") && all.Contains("ended, exit code 0"), "its output and end are reported: " + all.Replace('\n', ' '));
+        Desk.Run(new Dictionary<string, object> { { "command", "Start-Sleep 60" }, { "background", true } }, 10);
+        var stopped = (string)Desk.Run(new Dictionary<string, object> { { "job", 2 }, { "stop", true } }, 10)["text"];
+        Check(stopped.Contains("ended"), "it can be stopped: " + stopped);
     }
 
     // The Set up switches: your own ones for real, then put back; the machine-wide ones against a scratch key.

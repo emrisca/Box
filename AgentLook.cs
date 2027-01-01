@@ -29,7 +29,7 @@ static partial class Desk
             state.Places[(long)w] = IsIconic(w) ? "minimized" : IsZoomed(w) ? "maximized" : "";
             state.Rects[(long)w] = Outer(w);
         }
-        try { state.Focus = Apart(delegate { return Describe(AutomationElement.FocusedElement); }); }
+        try { if (!Frozen(new IntPtr(state.Front))) state.Focus = Apart(delegate { return Describe(AutomationElement.FocusedElement); }); }
         catch (Exception) { }   // nothing has the focus, or it went away while we looked
         return state;
     }

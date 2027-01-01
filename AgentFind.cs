@@ -85,7 +85,7 @@ static partial class Desk
     public static List<string> Words()
     {
         var handle = GetForegroundWindow();
-        if (handle == IntPtr.Zero) return new List<string>();
+        if (handle == IntPtr.Zero || Frozen(handle)) return new List<string>();
         try
         {
             return Apart(delegate

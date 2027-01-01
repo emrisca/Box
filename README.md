@@ -44,9 +44,12 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 **Get things done in one call**
 
 - Read a whole web page or document, including what is scrolled out of sight, and list its links.
+- Read text that is only a picture, as in games, images and videos, and click it. It uses the text recognition built into Windows, on your PC. It can misread small or unusual lettering.
 - Open a page and get its text.
 - Flip Windows Settings switches, set the wallpaper or download a file. Downloading programs needs **Commands and files**.
 - List, install or remove apps. Installing and removing ask you first.
+- Force a frozen program to quit. It asks you first while **Ask before risky steps** is on.
+- Run long commands in the background and check on them, with **Commands and files** on.
 
 **Work with you**
 
@@ -74,7 +77,7 @@ Minimizing moves Box off screen, because Windows stops drawing a minimized one. 
 > [!WARNING]
 > Agent mode is not a sandbox. Under your account the agent can reach your files and saved sign-ins, and any program running as you can use Box while it is on. With another account, you need **Helpers for other accounts** once (admin). Box always shares your PC and network.
 
-After you update or rebuild Box, that other account still has the old copy. When the start screen shows **Helpers are out of date**, click **Update** (admin), sign out of Box and start it again.
+After you update or rebuild Box, that other account still has the old copy. When the start screen shows **Helpers are out of date**, click **Update** (admin). It offers to sign out of Box at the same time, which closes anything open there; then press **Start Box**.
 
 `python tests/bench.py` checks agent mode inside a running Box ([more](https://github.com/emrisca/Box/blob/main/tests/README.md)).
 

@@ -25,9 +25,16 @@ static class Target
     }
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         Application.EnableVisualStyles();
+        if (args.Length > 0 && args[0] == "freeze")   // a program that stops answering
+        {
+            var frozen = new Form { Text = "Frozen bench", StartPosition = FormStartPosition.Manual, Location = new Point(200, 150), ClientSize = new Size(500, 300) };
+            frozen.Shown += delegate { frozen.Update(); System.Threading.Thread.Sleep(120000); Application.Exit(); };
+            Application.Run(frozen);
+            return;
+        }
         var form = new Form { Text = "Box bench", StartPosition = FormStartPosition.Manual, Location = new Point(40, 20), ClientSize = new Size(900, 600), Font = new Font("Segoe UI", 10) };
 
         At(form, new Label(), 20, 20, 60, 25, "Name");
