@@ -31,4 +31,4 @@ drag and drop between programs, more than one agent at a time, and a locked PC.
   `--ui` adds the real Allow/Deny window, the mini player and the start screen in every theme.
 - `python tests/bench.py --dev --popups` raises the real Allow/Deny window from an agent action and presses its buttons.
 
-Not automated: the Set up switches, which need administrator rights, and sound.
+The Set up switches that need administrator rights are run against a scratch registry key. `--ui` also plays the done chime and checks the sound capture hears it. Not automated: the Second desktop and Second account switches, which change Windows itself.

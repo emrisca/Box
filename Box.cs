@@ -35,6 +35,7 @@ static class Native
 // Everything Box changes in Windows is in this class, each with its way back.
 static class Settings
 {
+    internal static RegistryKey Machine = Registry.LocalMachine;   // the checks point this at a scratch key
     const string Stations = @"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations", Frame = "DWMFRAMEINTERVAL";
     const string Hello = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device", HelloValue = "DevicePasswordLessBuildVersion";
     const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "BoxSound";
@@ -43,9 +44,9 @@ static class Settings
     static object Read(RegistryKey root, string path, string name) { using (var k = root.OpenSubKey(path)) return k == null ? null : k.GetValue(name); }
 
     public static bool Desktop { get { bool on; return Native.WTSIsChildSessionsEnabled(out on) && on; } }
-    public static bool Smooth { get { return Equals(Read(Registry.LocalMachine, Stations, Frame), 15); } }
-    public static bool HasHello { get { return Read(Registry.LocalMachine, Hello, HelloValue) != null; } }
-    public static bool Password { get { return !Equals(Read(Registry.LocalMachine, Hello, HelloValue), 2); } }
+    public static bool Smooth { get { return Equals(Read(Machine, Stations, Frame), 15); } }
+    public static bool HasHello { get { return Read(Machine, Hello, HelloValue) != null; } }
+    public static bool Password { get { return !Equals(Read(Machine, Hello, HelloValue), 2); } }
     // Optional: the Windows password, so Box can sign in without asking. Encrypted by Windows (DPAPI) for this
     // account only, under HKCU\Software\Box. Programs running as this user could decrypt it.
     const string Saved = @"Software\Box";
@@ -117,10 +118,10 @@ static class Settings
             if (what == "desktop" || (what == "all" && !on))
                 if (!Native.WTSEnableChildSessions(on)) return 1;
             if (what == "smooth" || (what == "all" && !on))
-                using (var k = Registry.LocalMachine.OpenSubKey(Stations, true))
+                using (var k = Machine.OpenSubKey(Stations, true))
                     if (on) k.SetValue(Frame, 15, RegistryValueKind.DWord); else k.DeleteValue(Frame, false);
             if (what == "password")
-                using (var k = Registry.LocalMachine.OpenSubKey(Hello, true))
+                using (var k = Machine.OpenSubKey(Hello, true))
                     k.SetValue(HelloValue, on ? 0 : 2, RegistryValueKind.DWord);
             if (what == "account") return on ? Account.Add() : Account.Remove();
             if (what == "share") { if (on) Account.Share(); else Account.Unshare(); }

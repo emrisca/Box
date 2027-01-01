@@ -5,6 +5,8 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
+using System.Media;
+using Microsoft.Win32;
 using System.Windows.Forms;
 
 static class Checks
@@ -18,11 +20,13 @@ static class Checks
         Rules();
         Files();
         Layout();
+        Switches();
         if (Array.IndexOf(args, "--ui") >= 0)
         {
             Native.SetProcessDPIAware();
             Popup();
             Player();
+            Heard();
             StartScreen();
         }
         Console.WriteLine(bad == 0 ? "ok   " + done + " checks" : bad + " of " + done + " checks failed");
@@ -125,6 +129,67 @@ static class Checks
             Home.ShortScreen = 0;
         }
         finally { Extras.ThemeId = before; }
+    }
+
+    // The Set up switches: your own ones for real, then put back; the machine-wide ones against a scratch key.
+    static void Switches()
+    {
+        const string run = @"Software\Microsoft\Windows\CurrentVersion\Run", mine = @"Software\Box", scratch = @"Software\BoxChecks";
+        object sound, account = null, password = null;
+        using (var k = Registry.CurrentUser.CreateSubKey(run)) sound = k.GetValue("BoxSound");
+        using (var k = Registry.CurrentUser.CreateSubKey(mine)) { account = k.GetValue("Account"); password = k.GetValue("Password"); }
+        try
+        {
+            Settings.SetSound(true); Check(Settings.Sound, "faster sound turns on");
+            Settings.SetSound(false); Check(!Settings.Sound, "faster sound turns off");
+            Settings.Remember("PC\\dummy", "not a real password");
+            string who, what;
+            Check(Settings.Remembered && Settings.Recall(out who, out what) && who == "PC\\dummy" && what == "not a real password", "a saved sign-in comes back");
+            var stored = (byte[])Registry.CurrentUser.OpenSubKey(mine).GetValue("Password");
+            Check(!System.Text.Encoding.UTF8.GetString(stored).Contains("not a real"), "it is stored encrypted");
+            Settings.Forget(); Check(!Settings.Remembered, "Forget removes it");
+        }
+        finally
+        {
+            using (var k = Registry.CurrentUser.CreateSubKey(run)) if (sound != null) k.SetValue("BoxSound", sound); else k.DeleteValue("BoxSound", false);
+            using (var k = Registry.CurrentUser.CreateSubKey(mine))
+            {
+                if (account != null) k.SetValue("Account", account); else k.DeleteValue("Account", false);
+                if (password != null) k.SetValue("Password", password, RegistryValueKind.Binary); else k.DeleteValue("Password", false);
+            }
+        }
+        var real = Settings.Machine;
+        try
+        {
+            using (var fake = Registry.CurrentUser.CreateSubKey(scratch))
+            {
+                fake.CreateSubKey(@"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations").Close();
+                fake.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device").Close();
+                Settings.Machine = fake;
+                Check(!Settings.Smooth && !Settings.HasHello && Settings.Password, "a clean PC: not smooth, no Hello setting, passwords work");
+                Check(Settings.Admin("smooth", true) == 0 && Settings.Smooth, "smooth picture turns on");
+                Check(Settings.Admin("smooth", false) == 0 && !Settings.Smooth, "smooth picture turns off");
+                Check(Settings.Admin("password", false) == 0 && !Settings.Password && Settings.HasHello, "Hello only blocks passwords");
+                Check(Settings.Admin("password", true) == 0 && Settings.Password, "password sign-in turns on");
+            }
+        }
+        finally { Settings.Machine = real; Registry.CurrentUser.DeleteSubKeyTree(scratch, false); }
+    }
+
+    // Plays the done chime and listens to the PC the way the sound helper does. Makes the sound once.
+    static void Heard()
+    {
+        var wav = Assembly.GetExecutingAssembly().GetManifestResourceStream("done.wav");
+        Check(wav != null, "the chime is built in");
+        var heard = new MemoryStream();
+        var until = DateTime.Now.AddMilliseconds(1500);
+        var player = new SoundPlayer(wav); player.Load(); player.Play();
+        try { Sound.Capture(heard, delegate { return DateTime.Now < until; }); }
+        catch (Exception e) { Check(false, "sound capture: " + e.Message); return; }
+        var bytes = heard.ToArray();
+        bool loud = false;
+        for (int i = 0; i + 4 <= bytes.Length && !loud; i += 4) loud = Math.Abs(BitConverter.ToSingle(bytes, i)) > 0.001f;
+        Check(bytes.Length % 8 == 0 && loud, "the sound helper's capture hears it (is the PC muted?): " + bytes.Length + " bytes");
     }
 
     // The real Allow/Deny window on your desktop: each way out of it.
