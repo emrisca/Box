@@ -136,7 +136,10 @@ static class Agent
             case "read_screen": return Desk.Read(Text(m, "window"), Text(m, "find"), Scale());
             case "list_windows": return Desk.List(Scale());
             case "window": Desk.Window(m, Scale()); return done;
-            case "wait_for": Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m)); return Screenshot();
+            case "wait_for":
+                Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m));
+                Desk.Settle();   // a window shows up before it is ready to be typed into
+                return Screenshot();
             case "run": return Desk.Run(m, Seconds(m));
             case "read_file": return Desk.ReadFile(Text(m, "path"), Text(m, "offset") == "" ? 0 : Number(m, "offset"));
             case "write_file": Desk.WriteFile(Text(m, "path"), Text(m, "content"), Text(m, "append") == "True"); return done;

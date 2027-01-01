@@ -107,7 +107,8 @@ static class Desk
         return window == "" ? GetForegroundWindow() : new IntPtr(long.Parse(window));
     }
 
-    public static Message Read(string window, string find, double scale)
+    // keepRefs: false only looks, so that refs from an earlier read_screen stay good.
+    public static Message Read(string window, string find, double scale, bool keepRefs = true)
     {
         IntPtr handle = Target(window);
         if (handle == IntPtr.Zero) throw new Exception("no window is in front; pass window (an id from list_windows, taskbar or desktop)");
@@ -120,7 +121,7 @@ static class Desk
             using (keep.Activate())
                 all = AutomationElement.FromHandle(handle).FindAll(TreeScope.Descendants,
                     new AndCondition(Automation.ControlViewCondition, new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
-            refs.Clear();
+            if (keepRefs) refs.Clear();
             var lines = new StringBuilder("Window: " + Title(handle) + "\nref kind \"name\" [value] @ centre\n");
             int count = 0;
             foreach (AutomationElement e in all)
@@ -136,7 +137,7 @@ static class Desk
                 if (name == "" && value == "" && kind != ControlType.Edit && kind != ControlType.ComboBox && kind != ControlType.Document) continue;
                 if (find != "" && (name + " " + value).IndexOf(find, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 string id = "e" + (++count);
-                refs[id] = e;
+                if (keepRefs) refs[id] = e;
                 lines.Append(id).Append(' ').Append(e.Cached.ControlType.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant())
                     .Append(" \"").Append(Short(name)).Append('"').Append(value == "" || value == name ? "" : " [" + Short(value) + "]")
                     .Append(e.Cached.IsEnabled ? "" : " (disabled)")
@@ -220,7 +221,7 @@ static class Desk
                 foreach (var w in Windows())
                 {
                     if (Title(w).IndexOf(title, StringComparison.OrdinalIgnoreCase) < 0 || (title == "" && w != GetForegroundWindow())) continue;
-                    try { if (((string)Read(((long)w).ToString(), text, 1)["text"]).Contains("\ne1 ")) return; }
+                    try { if (((string)Read(((long)w).ToString(), text, 1, false)["text"]).Contains("\ne1 ")) return; }
                     catch (Exception) { }   // the window changed while it was being read
                 }
             }
