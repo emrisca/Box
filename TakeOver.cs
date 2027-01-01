@@ -15,6 +15,7 @@ class TakeOver : IDisposable
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point at);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, int which);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int which, out int value, int size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
 
     readonly Form form;
@@ -22,6 +23,11 @@ class TakeOver : IDisposable
     readonly Action used;
     readonly Hook mouse, keys;       // kept so they are not collected while Windows holds them
     IntPtr mouseHook, keyHook;
+
+    bool winLeft, winRight;
+
+    // True while the window is on another virtual desktop: nothing you do then is meant for it.
+    bool Elsewhere() { int cloaked; return DwmGetWindowAttribute(form.Handle, 14, out cloaked, 4) == 0 && cloaked != 0; }
 
     public TakeOver(Form form, Func<int> top, Action used)
     {
@@ -32,18 +38,24 @@ class TakeOver : IDisposable
             if (code >= 0 && (m == 0x201 || m == 0x204 || m == 0x207 || m == 0x20A))
             {
                 var at = new Point(Marshal.ReadInt32(data), Marshal.ReadInt32(data, 4));
-                if (GetAncestor(WindowFromPoint(at), 2) == form.Handle && at.Y >= form.PointToScreen(Point.Empty).Y + top()) used();
+                if (!Elsewhere() && GetAncestor(WindowFromPoint(at), 2) == form.Handle && at.Y >= form.PointToScreen(Point.Empty).Y + top()) used();
             }
             return CallNextHookEx(IntPtr.Zero, code, message, data);
         };
         keys = delegate(int code, IntPtr message, IntPtr data)
         {
-            if (code >= 0 && ((int)message == 0x100 || (int)message == 0x104) && GetForegroundWindow() == form.Handle)
+            if (code < 0) return CallNextHookEx(IntPtr.Zero, code, message, data);
+            int key = Marshal.ReadInt32(data);
+            bool down = (int)message == 0x100 || (int)message == 0x104;
+            if (key == 0x5B) winLeft = down;
+            if (key == 0x5C) winRight = down;
+            if (down && GetForegroundWindow() == form.Handle && !Elsewhere())
             {
-                int key = Marshal.ReadInt32(data);
                 // Modifiers alone and Box's own Ctrl+Alt shortcuts do not count.
-                bool modifier = (key >= 0xA0 && key <= 0xA5) || (key >= 0x10 && key <= 0x12);
-                if (!modifier && !(GetAsyncKeyState(0x11) < 0 && GetAsyncKeyState(0x12) < 0)) used();
+                bool modifier = (key >= 0xA0 && key <= 0xA5) || (key >= 0x10 && key <= 0x12) || key == 0x5B || key == 0x5C;
+                // Win+Ctrl+arrows and Win+Tab move between your own desktops.
+                bool switching = (winLeft || winRight) && (key == 0x09 || GetAsyncKeyState(0x11) < 0);
+                if (!modifier && !switching && !(GetAsyncKeyState(0x11) < 0 && GetAsyncKeyState(0x12) < 0)) used();
             }
             return CallNextHookEx(IntPtr.Zero, code, message, data);
         };

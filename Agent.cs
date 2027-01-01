@@ -201,6 +201,7 @@ static class Agent
             case "key": Pointer.Say(Caption(m, "Pressing " + Text(m, "keys"))); Chord(Text(m, "keys")); return done;
             case "open":
                 Pointer.Say(Caption(m, "Opening " + Text(m, "target")));
+                Quiet.Want(Text(m, "target"));
                 Process.Start(new ProcessStartInfo(Text(m, "target"), Text(m, "arguments")) { UseShellExecute = true });
                 return done;
             default: return Error("unknown action " + action);

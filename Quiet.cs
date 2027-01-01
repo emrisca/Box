@@ -111,6 +111,23 @@ static class Quiet
         Watch(Picked, Extras.Opens, TimeSpan.FromMinutes(3));
     }
 
+    static readonly List<EventWaitHandle> wanted = new List<EventWaitHandle>();
+    static string Mark(string path) { return "Local\\Box.wanted." + Path.GetFileNameWithoutExtension(path).ToLowerInvariant(); }
+
+    // Called by the agent helper when it opens a program, so that Quiet start leaves that one alone.
+    public static void Want(string target)
+    {
+        if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) wanted.Add(new EventWaitHandle(false, EventResetMode.ManualReset, Mark(target)));
+    }
+
+    static bool Wanted(string path)
+    {
+        EventWaitHandle mark;
+        if (!EventWaitHandle.TryOpenExisting(Mark(path), out mark)) return false;
+        mark.Dispose();
+        return true;
+    }
+
     public static void Watch(IDictionary<string, string> picked, string keep, TimeSpan howLong)
     {
         var first = new Dictionary<string, DateTime>();
@@ -125,6 +142,7 @@ static class Quiet
                     if (p.SessionId != session || p.Id == Process.GetCurrentProcess().Id) continue;
                     string path = p.MainModule.FileName;
                     if (path.Equals(keep, StringComparison.OrdinalIgnoreCase)) continue;   // "Open at start" wins
+                    if (Wanted(path)) continue;   // an agent opened it on purpose
                     foreach (var pick in picked)
                     {
                         if (!Is(pick.Value, path)) continue;
