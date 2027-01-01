@@ -133,6 +133,35 @@ class BoxForm : Form
 {
     public const int Grip = 5;
     public bool Full, Sizing;   // covering the whole screen; being dragged or resized right now
+    public bool Agentic;        // Agent mode: never minimise, because Windows then stops drawing the second desktop
+    Point? parked;              // where the window was before it was moved out of sight
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, int flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+
+    public void Minimise()
+    {
+        if (!Agentic) { WindowState = FormWindowState.Minimized; return; }
+        Park();
+        SetForegroundWindow(GetShellWindow());   // so that the taskbar button brings it back
+    }
+
+    // Far off every screen, same size, still drawing. Does not take the focus.
+    public void Park()
+    {
+        if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 4);   // restore without activating
+        if (parked != null) return;
+        parked = Location;
+        SetWindowPos(Handle, IntPtr.Zero, -30000, -30000, 0, 0, 0x15);
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        if (parked != null) { Location = parked.Value; parked = null; }
+        base.OnActivated(e);
+    }
     public event Action Settled;   // a drag or resize just ended
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x30000; return p; } }   // minimise and maximise boxes
 
@@ -174,6 +203,7 @@ class BoxForm : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (Agentic && m.Msg == 0x112 && ((long)m.WParam & 0xFFF0) == 0xF020) { Minimise(); return; }   // SC_MINIMIZE
         base.WndProc(ref m);
         if (m.Msg == 0x231) Sizing = true;                                          // WM_ENTERSIZEMOVE
         if (m.Msg == 0x232) { Sizing = false; if (Settled != null) Settled(); }     // WM_EXITSIZEMOVE
@@ -231,7 +261,7 @@ static class Desktop
         Drag(form, title);
         var max = BarButton("\uE922", "Maximize", Theme.Gdi(Theme.Now.Hover), delegate { form.ToggleMaximize(); });
         form.Resize += delegate { max.Text = form.WindowState == FormWindowState.Maximized || form.IsLarge ? "\uE923" : "\uE922"; };
-        var min = BarButton("\uE921", "Minimize", Theme.Gdi(Theme.Now.Hover), delegate { form.WindowState = FormWindowState.Minimized; });
+        var min = BarButton("\uE921", "Minimize", Theme.Gdi(Theme.Now.Hover), delegate { form.Minimise(); });
         var close = BarButton("\uE8BB", "Close", Color.FromArgb(196, 43, 28), delegate { form.Close(); });
         Button mute = null;
         mute = BarButton("\uE767", "Mute", Theme.Gdi(Theme.Now.Hover), delegate
@@ -301,6 +331,33 @@ static class Desktop
         reveal.Start();
     }
 
+    // Agent mode: the pipes, and a marker in the title bar that says so and stops the agent when clicked.
+    static void AddAgent(BoxForm form)
+    {
+        form.Agentic = true;
+        var host = new AgentHost(Path.Combine(Application.StartupPath, "agent.log"), Account.InUse ? Account.Sid(Account.Chosen) : null);
+        host.Asked += delegate
+        {
+            // Minimised some other way, such as Win+D: Windows would not draw it, so move it out of sight instead.
+            form.BeginInvoke(new Action(delegate { if (form.WindowState == FormWindowState.Minimized) { form.Park(); Thread.Sleep(300); } }));
+        };
+        float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
+        var mark = new Button { Dock = DockStyle.Right, Width = (int)(190 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9) };
+        mark.FlatAppearance.BorderSize = 0;
+        mark.Click += delegate { host.Stopped = !host.Stopped; };
+        var look = new System.Windows.Forms.Timer { Interval = 500 };
+        look.Tick += delegate
+        {
+            bool busy = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
+            mark.Text = host.Stopped ? "Agent stopped - allow" : busy ? "Agent working - STOP" : host.HasHands ? "Agent ready - stop" : "Agent mode (not ready)";
+            mark.ForeColor = host.Stopped || busy ? Color.FromArgb(255, 176, 32) : Theme.Gdi(Theme.Now.Dim);
+        };
+        look.Start();
+        form.Disposed += delegate { look.Dispose(); };
+        foreach (Control c in form.Controls)
+            if (c is Panel && c.Dock == DockStyle.Top) { c.Controls.Add(mark); c.Controls.SetChildIndex(mark, 1); }   // left of the buttons
+    }
+
     public static void Log(string text)
     {
         try { File.AppendAllText(Path.Combine(Application.StartupPath, "Box.log"), DateTime.Now.ToString("s") + " " + text + Environment.NewLine); }
@@ -365,7 +422,7 @@ static class Desktop
         bool enabled;
         if (!Native.WTSIsChildSessionsEnabled(out enabled) || !enabled) { Say("Open Box and turn on \"Second desktop\" first."); return; }
         // An existing second desktop keeps its account, so switching needs a sign out first.
-        string running = Account.SessionUser(), wanted = Account.InUse ? Account.Name : Environment.UserName;
+        string running = Account.SessionUser(), wanted = Account.Chosen ?? Environment.UserName;
         if (running != "" && !running.Equals(wanted, StringComparison.OrdinalIgnoreCase))
         {
             Say("Box is still signed in as " + running + ". Use \"Sign out Box\" on the start screen, then start it again.");
@@ -424,8 +481,9 @@ static class Desktop
                 client.AdvancedSettings9.EnableCredSspSupport = true;
                 client.AdvancedSettings9.SmartSizing = true;   // scales the picture until the resolution has caught up
                 string account, password;
-                if (Account.InUse) { client.UserName = Account.Name; client.Domain = Environment.MachineName; }
-                if (Settings.Recall(out account, out password) && account.Equals(Account.Full, StringComparison.OrdinalIgnoreCase) == Account.InUse)
+                if (Account.InUse) { client.UserName = Account.Chosen; client.Domain = Environment.MachineName; }
+                if (Settings.Recall(out account, out password) && (Account.InUse ? account.Equals(Account.Full, StringComparison.OrdinalIgnoreCase)
+                        : account.Equals(Settings.AccountName, StringComparison.OrdinalIgnoreCase) || account.Equals(Environment.MachineName + "\\" + Environment.UserName, StringComparison.OrdinalIgnoreCase)))
                 {
                     if (!Account.InUse) client.UserName = account;
                     client.AdvancedSettings9.ClearTextPassword = password;
@@ -440,8 +498,8 @@ static class Desktop
                 {
                     Log("signed in"); signedIn = true; refused = 0; soon();
                     string who = Account.SessionUser();
-                    if (Account.InUse && who != "" && !who.Equals(Account.Name, StringComparison.OrdinalIgnoreCase))
-                        form.BeginInvoke(new Action(delegate { Choose(form, "Signed in as " + who, "Box asked for " + Account.Name + " but Windows signed in your own account.", "OK"); }));
+                    if (Account.InUse && who != "" && !who.Equals(Account.Chosen, StringComparison.OrdinalIgnoreCase))
+                        form.BeginInvoke(new Action(delegate { Choose(form, "Signed in as " + who, "Box asked for " + Account.Chosen + " but Windows signed in your own account.", "OK"); }));
                 }));
                 ComEventsHelper.Combine(rdp.Ocx, Events, OnDisconnected, new Action<int>(delegate(int reason)
                 {
@@ -475,6 +533,7 @@ static class Desktop
                     }));
                 }));
                 Sound.Receive(Log);
+                if (Extras.AgentMode) AddAgent(form);
                 Log("connecting");
                 client.Connect();
             }

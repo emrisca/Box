@@ -1,0 +1,401 @@
+// A desktop for an agent. Off unless Agent mode is turned on. Three small parts, one JSON object per line:
+//   Box.exe agent [auto]   the hands, inside the Box window: screenshots, mouse, keyboard, opening things
+//   AgentHost              in the Box window: passes requests to the hands, logs them, and can stop them
+//   Box.exe mcp            what an agent (Hermes, Claude Code, ...) starts on your desktop to reach Box
+// Both links are named pipes on this PC. Nothing listens on the network.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Message = System.Collections.Generic.Dictionary<string, object>;
+
+static class Agent
+{
+    public const string Hands = "Box.agent.hands", Control = "Box.agent.control";
+    const int Widest = 1366;   // screenshots are scaled to this width at most, and positions are in screenshot pixels
+
+    static JavaScriptSerializer Json() { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }; }
+    static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
+
+    public static void Send(Stream to, object message)
+    {
+        var bytes = Utf8.GetBytes(Json().Serialize(message) + "\n");
+        to.Write(bytes, 0, bytes.Length); to.Flush();
+    }
+
+    public static Message Receive(StreamReader from)
+    {
+        string line = from.ReadLine();
+        return line == null ? null : Json().Deserialize<Message>(line);
+    }
+
+    public static Message Error(string text) { return new Message { { "error", text } }; }
+    static string Text(Message m, string key) { object v; return m.TryGetValue(key, out v) && v != null ? v.ToString() : ""; }
+    static int Number(Message m, string key)
+    {
+        object v;
+        if (!m.TryGetValue(key, out v) || v == null) throw new ArgumentException("\"" + key + "\" is needed");
+        return Convert.ToInt32(v);
+    }
+
+    // ------------------------------------------------------------ the hands, inside the second desktop
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+
+    public static void Helper(bool auto)
+    {
+        if (GetSystemMetrics(0x1000) == 0)
+        {
+            if (!auto) MessageBox.Show("Run this inside the Box window.", "Box agent");
+            return;
+        }
+        bool first;
+        using (new Mutex(true, "Local\\Box.agent", out first))
+        {
+            if (!first) return;
+            Native.SetProcessDPIAware();
+            var work = new Thread(Serve) { IsBackground = true };
+            work.SetApartmentState(ApartmentState.STA);
+            work.Start();
+            work.Join();
+        }
+    }
+
+    // Waits for the Box window to offer the pipe, which it only does in Agent mode, then answers requests.
+    public static void Serve()
+    {
+        while (true)
+        {
+            try
+            {
+                using (var pipe = new NamedPipeClientStream(".", Hands, PipeDirection.InOut, PipeOptions.None, TokenImpersonationLevel.Identification))
+                {
+                    pipe.Connect(2000);
+                    var from = new StreamReader(pipe, Utf8);
+                    Message request;
+                    while ((request = Receive(from)) != null)
+                    {
+                        Message answer;
+                        try { answer = Do(request); }
+                        catch (Exception e) { answer = Error(e.Message); }
+                        Send(pipe, answer);
+                    }
+                }
+            }
+            catch (Exception) { Thread.Sleep(1000); }
+        }
+    }
+
+    static double Scale() { return Math.Min(1.0, (double)Widest / Screen.PrimaryScreen.Bounds.Width); }
+
+    static void Point(Message m, string x, string y)
+    {
+        var screen = Screen.PrimaryScreen.Bounds;
+        int px = (int)Math.Round(Number(m, x) / Scale()), py = (int)Math.Round(Number(m, y) / Scale());
+        if (px < 0 || py < 0 || px >= screen.Width || py >= screen.Height) throw new ArgumentException("that position is outside the screen");
+        SetCursorPos(px, py);
+    }
+
+    static Message Do(Message m)
+    {
+        var done = new Message { { "ok", true } };
+        string action = Text(m, "action");
+        switch (action)
+        {
+            case "screenshot": return Screenshot();
+            case "click":
+                Point(m, "x", "y");
+                string button = Text(m, "button");
+                int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
+                for (int i = 0; i < (Text(m, "double") == "True" ? 2 : 1); i++) { Mouse(down, 0); Mouse(down * 2, 0); Thread.Sleep(40); }
+                return done;
+            case "drag":
+                Point(m, "x", "y"); Mouse(2, 0); Thread.Sleep(80);
+                Point(m, "to_x", "to_y"); Mouse(1, 0); Thread.Sleep(80); Mouse(4, 0);
+                return done;
+            case "scroll":
+                Point(m, "x", "y"); Mouse(0x800, Number(m, "amount") * 120);   // positive is up
+                return done;
+            case "type": Type(Text(m, "text")); return done;
+            case "key": Chord(Text(m, "keys")); return done;
+            case "open":
+                Process.Start(new ProcessStartInfo(Text(m, "target"), Text(m, "arguments")) { UseShellExecute = true });
+                return done;
+            default: return Error("unknown action " + action);
+        }
+    }
+
+    static Message Screenshot()
+    {
+        var screen = Screen.PrimaryScreen.Bounds;
+        double scale = Scale();
+        using (var full = new Bitmap(screen.Width, screen.Height))
+        using (var small = new Bitmap((int)Math.Round(screen.Width * scale), (int)Math.Round(screen.Height * scale)))
+        {
+            using (var g = Graphics.FromImage(full)) g.CopyFromScreen(0, 0, 0, 0, screen.Size);
+            using (var g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.DrawImage(full, 0, 0, small.Width, small.Height); }
+            using (var png = new MemoryStream())
+            {
+                small.Save(png, ImageFormat.Png);
+                return new Message { { "png", Convert.ToBase64String(png.ToArray()) }, { "width", small.Width }, { "height", small.Height } };
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ mouse and keyboard
+    [StructLayout(LayoutKind.Sequential)] struct MouseInput { public int x, y, data, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct KeyInput { public short key, scan; public int flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Explicit)] struct Union { [FieldOffset(0)] public MouseInput mouse; [FieldOffset(0)] public KeyInput keyboard; }
+    [StructLayout(LayoutKind.Sequential)] struct Input { public int type; public Union data; }
+    [DllImport("user32.dll", SetLastError = true)] static extern int SendInput(int count, Input[] inputs, int size);
+    [DllImport("user32.dll")] static extern int MapVirtualKey(int code, int kind);
+
+    static void Put(Input input)
+    {
+        if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Input))) != 1) throw new Exception("Windows did not accept the input");
+    }
+
+    static void Mouse(int flags, int data) { var i = new Input(); i.data.mouse.flags = flags; i.data.mouse.data = data; Put(i); }
+
+    static void Key(int key, int scan, int flags)
+    {
+        var i = new Input { type = 1 };
+        i.data.keyboard.key = (short)key; i.data.keyboard.scan = (short)scan; i.data.keyboard.flags = flags;
+        Put(i);
+    }
+
+    static void Type(string text)
+    {
+        foreach (char c in text.Replace("\r\n", "\n"))
+        {
+            if (c == '\n') Chord("enter");
+            else if (c == '\t') Chord("tab");
+            else { Key(0, c, 4); Key(0, c, 6); }   // the character itself, whatever the keyboard layout
+            Thread.Sleep(4);
+        }
+    }
+
+    static readonly Dictionary<string, Keys> Named = new Dictionary<string, Keys>(StringComparer.OrdinalIgnoreCase)
+    {
+        { "ctrl", Keys.ControlKey }, { "alt", Keys.Menu }, { "shift", Keys.ShiftKey }, { "win", Keys.LWin }, { "enter", Keys.Return }, { "tab", Keys.Tab },
+        { "esc", Keys.Escape }, { "space", Keys.Space }, { "backspace", Keys.Back }, { "delete", Keys.Delete }, { "insert", Keys.Insert },
+        { "up", Keys.Up }, { "down", Keys.Down }, { "left", Keys.Left }, { "right", Keys.Right }, { "home", Keys.Home }, { "end", Keys.End },
+        { "pageup", Keys.PageUp }, { "pagedown", Keys.PageDown },
+    };
+
+    // "ctrl+s", "win+r", "alt+f4", "enter".
+    public static List<Keys> Parse(string chord)
+    {
+        var keys = new List<Keys>();
+        foreach (string part in chord.Split('+'))
+        {
+            string name = part.Trim(); Keys key; int f;
+            if (Named.TryGetValue(name, out key)) keys.Add(key);
+            else if (name.Length == 1 && char.IsLetterOrDigit(name[0]) && name[0] < 128) keys.Add((Keys)char.ToUpperInvariant(name[0]));
+            else if (name.Length > 1 && (name[0] == 'f' || name[0] == 'F') && int.TryParse(name.Substring(1), out f) && f >= 1 && f <= 12) keys.Add(Keys.F1 + f - 1);
+            else throw new ArgumentException("unknown key \"" + name + "\"");
+        }
+        return keys;
+    }
+
+    static void Chord(string chord)
+    {
+        var keys = Parse(chord);
+        Func<Keys, int> extended = delegate(Keys k) { return (k >= Keys.PageUp && k <= Keys.Down) || k == Keys.Insert || k == Keys.Delete || k == Keys.LWin ? 1 : 0; };
+        int pressed = 0;
+        try { foreach (var k in keys) { Key((int)k, MapVirtualKey((int)k, 0), extended(k)); pressed++; } }
+        finally { for (int i = pressed - 1; i >= 0; i--) Key((int)keys[i], MapVirtualKey((int)keys[i], 0), extended(keys[i]) | 2); }
+    }
+
+    // ------------------------------------------------------------ the MCP server, on your own desktop
+    public static void Mcp(Stream input, Stream output)
+    {
+        var from = new StreamReader(input, Utf8);
+        string line;
+        while ((line = from.ReadLine()) != null)
+        {
+            Message request;
+            try { request = Json().Deserialize<Message>(line); }
+            catch (ArgumentException) { continue; }
+            object id;
+            if (request == null || !request.TryGetValue("id", out id)) continue;   // a notification wants no answer
+            var reply = new Message { { "jsonrpc", "2.0" }, { "id", id } };
+            string method = Text(request, "method");
+            var details = request.ContainsKey("params") ? request["params"] as Message : null;
+            if (method == "initialize")
+                reply["result"] = new Message { { "protocolVersion", details == null || Text(details, "protocolVersion") == "" ? "2025-06-18" : Text(details, "protocolVersion") },
+                    { "capabilities", new Message { { "tools", new Message() } } }, { "serverInfo", new Message { { "name", "box" }, { "version", "1" } } },
+                    { "instructions", "Box is a second Windows desktop with its own mouse and keyboard. Take a screenshot first; positions are pixels in that picture." } };
+            else if (method == "ping") reply["result"] = new Message();
+            else if (method == "tools/list") reply["result"] = new Message { { "tools", Tools() } };
+            else if (method == "tools/call" && details != null) reply["result"] = Call(Text(details, "name"), details.ContainsKey("arguments") ? details["arguments"] as Message : null);
+            else reply["error"] = new Message { { "code", -32601 }, { "message", "Method not found" } };
+            Send(output, reply);
+        }
+    }
+
+    static object[] Tools()
+    {
+        return new object[]
+        {
+            Tool("screenshot", "See the Box desktop. Positions for the other tools are pixels in this picture.", ""),
+            Tool("click", "Click on the Box desktop. button: left (default), right or middle. double: true for a double click.", "x:integer y:integer button?:string double?:boolean"),
+            Tool("drag", "Drag with the left button from x,y to to_x,to_y.", "x:integer y:integer to_x:integer to_y:integer"),
+            Tool("scroll", "Turn the mouse wheel at x,y. amount in notches, positive is up.", "x:integer y:integer amount:integer"),
+            Tool("type", "Type text into whatever has focus in Box.", "text:string"),
+            Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r.", "keys:string"),
+            Tool("open", "Open a program, file, folder or web address in Box.", "target:string arguments?:string"),
+        };
+    }
+
+    // fields is "name:type" separated by spaces; a ? marks an optional one.
+    static Message Tool(string name, string description, string fields)
+    {
+        var properties = new Message(); var required = new List<string>();
+        foreach (string field in fields.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var part = field.Split(':'); string key = part[0].TrimEnd('?');
+            properties[key] = new Message { { "type", part[1] } };
+            if (!part[0].EndsWith("?")) required.Add(key);
+        }
+        return new Message { { "name", name }, { "description", description },
+            { "inputSchema", new Message { { "type", "object" }, { "properties", properties }, { "required", required } } } };
+    }
+
+    static Message Call(string name, Message arguments)
+    {
+        var request = arguments == null ? new Message() : new Message(arguments);
+        request["action"] = name;
+        Message answer;
+        try
+        {
+            using (var pipe = new NamedPipeClientStream(".", Control, PipeDirection.InOut, PipeOptions.None, TokenImpersonationLevel.Identification))
+            {
+                pipe.Connect(3000);
+                Send(pipe, request);
+                answer = Receive(new StreamReader(pipe, Utf8)) ?? Error("Box closed the connection");
+            }
+        }
+        catch (TimeoutException) { answer = Error("Box is not available. Ask the user to turn on Agent mode in Box and click Start Box."); }
+        catch (Exception e) { answer = Error(e.Message); }
+        var content = new List<object>();
+        if (answer.ContainsKey("png"))
+        {
+            content.Add(new Message { { "type", "image" }, { "data", answer["png"] }, { "mimeType", "image/png" } });
+            content.Add(new Message { { "type", "text" }, { "text", "Screen is " + answer["width"] + "x" + answer["height"] } });
+        }
+        else content.Add(new Message { { "type", "text" }, { "text", answer.ContainsKey("error") ? answer["error"].ToString() : "Done" } });
+        return new Message { { "content", content }, { "isError", answer.ContainsKey("error") } };
+    }
+}
+
+// Lives in the Box window while Agent mode is on.
+class AgentHost
+{
+    public volatile bool Stopped;         // the user pressed Stop
+    public DateTime LastUsed;
+    public event Action Asked;            // a request arrived
+    NamedPipeServerStream hands;
+    StreamReader answers;
+    readonly object turn = new object();  // one request at a time
+    readonly string log;
+
+    public AgentHost(string logFile, SecurityIdentifier account)
+    {
+        log = logFile;
+        new Thread(delegate() { AcceptHands(account); }) { IsBackground = true }.Start();
+        new Thread(AcceptAgents) { IsBackground = true }.Start();
+    }
+
+    // This account (and the one Box signs in as), never over the network.
+    static NamedPipeServerStream Listen(string name, SecurityIdentifier also)
+    {
+        var only = new PipeSecurity();
+        only.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
+        only.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
+        if (also != null) only.AddAccessRule(new PipeAccessRule(also, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        return new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, only);
+    }
+
+    public bool HasHands { get { var p = hands; return p != null && p.IsConnected; } }
+
+    void AcceptHands(SecurityIdentifier account)
+    {
+        while (true)
+        {
+            try
+            {
+                var pipe = Listen(Agent.Hands, account);
+                pipe.WaitForConnection();
+                lock (turn) { hands = pipe; answers = new StreamReader(pipe, new UTF8Encoding(false)); }
+                Write("the helper inside Box connected");
+                while (hands == pipe && pipe.IsConnected) Thread.Sleep(500);
+                lock (turn) { pipe.Dispose(); if (hands == pipe) hands = null; }
+            }
+            catch (Exception e) { Write("helper pipe: " + e.Message); Thread.Sleep(1000); }
+        }
+    }
+
+    void AcceptAgents()
+    {
+        while (true)
+        {
+            try
+            {
+                using (var pipe = Listen(Agent.Control, null))
+                {
+                    pipe.WaitForConnection();
+                    var from = new StreamReader(pipe, new UTF8Encoding(false));
+                    Message request;
+                    while ((request = Agent.Receive(from)) != null) Agent.Send(pipe, Forward(request));
+                    pipe.WaitForPipeDrain();
+                }
+            }
+            catch (IOException) { }   // the agent hung up
+            catch (Exception e) { Write("agent pipe: " + e.Message); Thread.Sleep(1000); }
+        }
+    }
+
+    Message Forward(Message request)
+    {
+        // What was typed is not logged, because it may be a password.
+        var words = new StringBuilder();
+        foreach (var pair in request)
+            words.Append(pair.Key == "text" ? "text=(" + ("" + pair.Value).Length + " characters) " : pair.Key + "=" + pair.Value + " ");
+        if (Stopped) { Write("refused while stopped: " + words); return Agent.Error("The user stopped the agent in Box."); }
+        Write(words.ToString());
+        LastUsed = DateTime.Now;
+        if (Asked != null) Asked();
+        lock (turn)
+        {
+            if (!HasHands) return Agent.Error("The helper inside Box is not connected. Ask the user to sign out of Box and start it again.");
+            try
+            {
+                Agent.Send(hands, request);
+                var wait = answers.ReadLineAsync();
+                if (!wait.Wait(15000)) throw new IOException("the helper inside Box did not answer");
+                if (wait.Result == null) throw new IOException("the helper inside Box closed");
+                return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Message>(wait.Result);
+            }
+            catch (Exception e) { hands.Dispose(); hands = null; return Agent.Error(e.Message); }
+        }
+    }
+
+    void Write(string line)
+    {
+        try { File.AppendAllText(log, DateTime.Now.ToString("s") + " " + line.Replace('\r', ' ').Replace('\n', ' ') + Environment.NewLine); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+}

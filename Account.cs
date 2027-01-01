@@ -22,9 +22,42 @@ static class Account
 
     static string Read(RegistryKey root, string path, string name) { using (var k = root.OpenSubKey(path)) return k == null ? null : k.GetValue(name) as string; }
     public static string Name { get { return Read(Registry.LocalMachine, Machine, "Account"); } }        // the one Box made
-    public static bool InUse { get { return Name != null && Read(Registry.CurrentUser, Mine, "UseAccount") == "1"; } }
-    public static void Use(bool on) { using (var k = Registry.CurrentUser.CreateSubKey(Mine)) k.SetValue("UseAccount", on ? "1" : "0"); }
-    public static string Full { get { return Environment.MachineName + "\\" + Name; } }
+    // The account Box signs in as when it is not you: the one Box made, or any other on this PC. Null means you.
+    public static string Chosen
+    {
+        get
+        {
+            string picked = Read(Registry.CurrentUser, Mine, "SignInAs");
+            if (picked == null) picked = Read(Registry.CurrentUser, Mine, "UseAccount") == "1" ? Name : "";   // before 0.2.0
+            return string.IsNullOrEmpty(picked) || picked.Equals(Environment.UserName, StringComparison.OrdinalIgnoreCase) || Sid(picked) == null ? null : picked;
+        }
+    }
+    public static bool InUse { get { return Chosen != null; } }
+    public static void Choose(string account) { using (var k = Registry.CurrentUser.CreateSubKey(Mine)) k.SetValue("SignInAs", account ?? ""); }
+    public static void Use(bool on) { Choose(on ? Name : null); }
+    public static string Full { get { return Environment.MachineName + "\\" + Chosen; } }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Listed { public string name; public IntPtr password; public int age, privilege; public IntPtr home, comment; public int flags; public IntPtr script; }
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserEnum(string server, int level, int filter, out IntPtr buffer, int most, out int read, out int total, IntPtr resume);
+    [DllImport("netapi32.dll")] static extern int NetApiBufferFree(IntPtr buffer);
+
+    // Every other enabled account on this PC.
+    public static System.Collections.Generic.List<string> Others()
+    {
+        var names = new System.Collections.Generic.List<string>();
+        IntPtr buffer; int read, total;
+        if (NetUserEnum(null, 1, 2, out buffer, -1, out read, out total, IntPtr.Zero) != 0) return names;
+        for (int i = 0; i < read; i++)
+        {
+            var user = (Listed)Marshal.PtrToStructure(new IntPtr(buffer.ToInt64() + i * Marshal.SizeOf(typeof(Listed))), typeof(Listed));
+            if ((user.flags & 2) == 0 && !user.name.Equals(Environment.UserName, StringComparison.OrdinalIgnoreCase)) names.Add(user.name);
+        }
+        NetApiBufferFree(buffer);
+        return names;
+    }
+
+    // Whether other accounts can already run Box's helpers.
+    public static bool ForOthers { get { return Read(Registry.LocalMachine, Run, "BoxAgentAll") != null && CopyIsCurrent; } }
 
     public static bool CopyIsCurrent
     {
@@ -93,7 +126,18 @@ static class Account
         var copy = Path.Combine(Shared, "Box.exe");
         File.Delete(copy);
         File.Copy(Process.GetCurrentProcess().MainModule.FileName, copy);
-        using (var k = Registry.LocalMachine.CreateSubKey(Run)) k.SetValue("BoxSoundAll", "\"" + copy + "\" sound auto");
+        using (var k = Registry.LocalMachine.CreateSubKey(Run))
+        {
+            k.SetValue("BoxSoundAll", "\"" + copy + "\" sound auto");
+            k.SetValue("BoxAgentAll", "\"" + copy + "\" agent auto");   // does nothing unless Agent mode is on
+        }
+    }
+
+    // Runs elevated: takes the copy and the startup entries away again.
+    public static void Unshare()
+    {
+        using (var k = Registry.LocalMachine.OpenSubKey(Run, true)) { k.DeleteValue("BoxSoundAll", false); k.DeleteValue("BoxAgentAll", false); }
+        if (Directory.Exists(Shared)) Directory.Delete(Shared, true);
     }
 
     // Runs elevated. 0 done, 1 failed (already explained on screen), 2 cancelled.
@@ -162,8 +206,7 @@ static class Account
             if (!DeleteProfile(sid.Value, null, null) && Marshal.GetLastWin32Error() != 2) return 1;
             if (NetUserDel(null, name) != 0) return 1;
         }
-        using (var k = Registry.LocalMachine.OpenSubKey(Run, true)) k.DeleteValue("BoxSoundAll", false);
-        if (Directory.Exists(Shared)) Directory.Delete(Shared, true);
+        Unshare();
         Registry.LocalMachine.DeleteSubKeyTree(Machine, false);
         return 0;
     }

@@ -21,6 +21,20 @@ You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 
 The **Options** tab has a theme (Midnight, Sunflower or Sunflower Ink), a picture size limit, a program to open when Box signs in (not with a second account) and always on top (also the pin in the title bar). The update notice is on unless you turn it off: when the start screen opens, it asks GitHub for the latest release and shows a link if there is a newer one. Nothing is downloaded.
 
+## A desktop for an agent
+
+The **Agent** tab lets an AI agent see and use the Box desktop while you keep using yours. It is off until you turn it on.
+
+1. Turn on **Agent mode**, and pick the account Box signs in as.
+2. Click **Copy** under **Connect an agent** and paste it into your agent's MCP settings.
+3. Sign out of Box if it is running, then **Start Box**.
+
+The title bar says when an agent is working; click it to stop the agent, and again to allow it. Minimizing moves Box off screen, because Windows stops drawing a minimized one. Click its taskbar button to bring it back. Every action goes into `agent.log` next to Box.exe (what is typed is left out).
+
+Agent mode is not a sandbox. Under your account the agent can reach your files and saved sign-ins, and any program running as you can use Box while it is on. With another account you need **Helpers for other accounts** once (admin). It always shares your PC and network.
+
+## More
+
 **Second account** is optional. Box creates a standard Windows account with its own files and sign-ins, and you install your games again inside it. It keeps a copy of Box in `C:\ProgramData\Box` for that account. Right-click the row to remove the account and its files. This is separation, not a security boundary. It is new and has not been tested on many PCs.
 
 Buttons marked **admin** show a Windows permission prompt. Each one can be turned off again, and **Undo all setup** turns off everything except the password sign-in switch, which has its own button.

@@ -35,6 +35,18 @@ static class Extras
         return new Size((int)Math.Round(width * scale) & ~1, (int)Math.Round(height * scale));
     }
 
+    public static bool AgentMode
+    {
+        get { return Get("Agent") == "1"; }
+        set
+        {
+            Set("Agent", value ? "1" : "");
+            using (var k = Registry.CurrentUser.CreateSubKey(Run))
+                if (value) k.SetValue("BoxAgent", "\"" + Process.GetCurrentProcess().MainModule.FileName + "\" agent auto");
+                else k.DeleteValue("BoxAgent", false);
+        }
+    }
+
     // What to open when the second desktop signs in: "" for nothing, "roblox", or the path of a program or shortcut.
     public static string Opens
     {

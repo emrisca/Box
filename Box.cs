@@ -3,6 +3,8 @@
 //   Box.exe open               the Box window
 //   Box.exe sound [auto]       the sound helper, inside the Box window
 //   Box.exe autostart          opens the chosen program, inside the Box window
+//   Box.exe agent [auto]       Agent mode's helper, inside the Box window
+//   Box.exe mcp                the MCP server an agent starts to use Box
 //   Box.exe admin <what> on|off   one setup switch, started by the start screen with a UAC prompt
 using System;
 using System.Diagnostics;
@@ -120,7 +122,8 @@ static class Settings
                 using (var k = Registry.LocalMachine.OpenSubKey(Hello, true))
                     k.SetValue(HelloValue, on ? 0 : 2, RegistryValueKind.DWord);
             if (what == "account") return on ? Account.Add() : Account.Remove();
-            if (what == "share") Account.Share();
+            if (what == "share") { if (on) Account.Share(); else Account.Unshare(); }
+            if (what == "all" && !on && Account.Name == null) Account.Unshare();
             if (what == "signout") return SignOut();
             return 0;
         }
@@ -213,7 +216,8 @@ class Home
     <Button x:Name='Update' Visibility='Collapsed' Margin='0,10,0,0'/>
     <StackPanel Orientation='Horizontal' Margin='0,22,0,8'>
       <Button x:Name='SetupTab' Content='Set up' FontWeight='SemiBold' Margin='0,0,8,0'/>
-      <Button x:Name='OptionsTab' Content='Options' FontWeight='SemiBold'/>
+      <Button x:Name='OptionsTab' Content='Options' FontWeight='SemiBold' Margin='0,0,8,0'/>
+      <Button x:Name='AgentTab' Content='Agent' FontWeight='SemiBold'/>
     </StackPanel>
     <StackPanel x:Name='Rows'/>
     <Border BorderBrush='#262626' BorderThickness='0,1,0,0' Padding='0,16,0,0'>
@@ -242,11 +246,12 @@ class Home
 
     readonly Window window = (Window)XamlReader.Parse(Theme.Paint(Xaml));
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-    static bool openOptions;   // so a theme change reopens on the same tab
+    static int openPage;   // so a theme change reopens on the same tab
     readonly TextBlock status;
     readonly Button start, signOut, remove;
     readonly StackPanel rows;
-    bool busy, options;   // which tab is showing
+    bool busy;
+    int page;   // which tab is showing: 0 set up, 1 options, 2 agent
     string drawn = "";
 
     Home()
@@ -273,21 +278,22 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
+                Extras.Opens = ""; Extras.AgentMode = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
             });
         };
 
-        var setupTab = (Button)window.FindName("SetupTab"); var optionsTab = (Button)window.FindName("OptionsTab");
-        Action<bool> tab = delegate(bool second)
+        Button[] tabs = { (Button)window.FindName("SetupTab"), (Button)window.FindName("OptionsTab"), (Button)window.FindName("AgentTab") };
+        Action<int> tab = delegate(int chosen)
         {
-            options = second; drawn = "";
-            (second ? optionsTab : setupTab).BorderBrush = Theme.Brush(Theme.Now.Fore);
-            (second ? setupTab : optionsTab).ClearValue(Control.BorderBrushProperty);
+            page = chosen; drawn = "";
+            for (int i = 0; i < tabs.Length; i++)
+                if (i == chosen) tabs[i].BorderBrush = Theme.Brush(Theme.Now.Fore); else tabs[i].ClearValue(Control.BorderBrushProperty);
             Refresh();
         };
-        setupTab.Click += delegate { tab(false); };
-        optionsTab.Click += delegate { tab(true); };
-        tab(openOptions);
+        tabs[0].Click += delegate { tab(0); };
+        tabs[1].Click += delegate { tab(1); };
+        tabs[2].Click += delegate { tab(2); };
+        tab(openPage);
         if (Theme.Now.Flower)
         {
             var flower = (Border)window.FindName("Flower");
@@ -345,11 +351,13 @@ class Home
         string opens = Extras.Opens;
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
-        string now = "" + options + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
+        bool agent = Extras.AgentMode, others = Account.ForOthers;
+        string now = "" + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
-        if (options) { Options(opens, onTop, picture, updates, separate); return; }
+        if (page == 1) { Options(opens, onTop, picture, updates, separate); return; }
+        if (page == 2) { AgentPage(agent, others); return; }
         Row("Second desktop", "Required. Lets Windows open the desktop that Box shows.", desktop, desktop ? "Turn off" : "Turn on", true,
             delegate { Elevate("desktop", !desktop, null); });
         Row("Smooth picture", "About 60 frames a second instead of 30.", smooth, smooth ? "Turn off" : "Turn on", true,
@@ -366,7 +374,7 @@ class Home
             {
                 if (account == null) Elevate("account", true, delegate { Account.Use(true); });
                 else if (!current) Elevate("share", true, null);
-                else { Account.Use(!separate); drawn = ""; status.Text = "Sign out of Box before starting it again."; Refresh(); }
+                else { Account.Use(Account.Chosen != account); drawn = ""; status.Text = "Sign out of Box before starting it again."; Refresh(); }
             });
         if (account != null)
         {
@@ -417,12 +425,42 @@ class Home
     void Restyle(string theme)
     {
         Extras.ThemeId = theme;
-        openOptions = true;
+        openPage = 1;
         var next = new Home();
         next.window.WindowStartupLocation = WindowStartupLocation.Manual;
         next.window.Left = window.Left; next.window.Top = window.Top;
         next.window.Show();
         window.Close();
+    }
+
+    void AgentPage(bool agent, bool others)
+    {
+        string chosen = Account.Chosen;
+        Row("Agent mode", "Lets an AI agent see and use the Box desktop while you use your own. Applies when Box next opens.", agent, agent ? "Turn off" : "Turn on", false,
+            delegate
+            {
+                Extras.AgentMode = !agent; drawn = "";
+                status.Text = agent ? "Agent mode off." : "Agent mode on. Sign out of Box and start it again.";
+                Refresh();
+            });
+        var names = new System.Collections.Generic.List<string> { Environment.UserName + " (you)" };
+        var values = new System.Collections.Generic.List<Func<string>> { Fixed("") };
+        foreach (string other in Account.Others()) { names.Add(other); values.Add(Fixed(other)); }
+        Choice("Box signs in as", chosen == null ? "Your account: an agent can reach your files and saved sign-ins."
+                : "That account's files and sign-ins. You type its password when Box signs in.",
+            chosen ?? Environment.UserName + " (you)", true, names.ToArray(), values.ToArray(), delegate(string who)
+            {
+                Account.Choose(who); drawn = ""; status.Text = "Saved. Sign out of Box before starting it again."; Refresh();
+            });
+        if (chosen != null || others)
+            Row("Helpers for other accounts", "Copies Box where " + (chosen ?? "other accounts") + " can run it. Needed for sound and Agent mode.", others,
+                others ? "Remove" : "Set up", true, delegate { Elevate("share", !others, null); });
+        Row("Connect an agent", "Copies the MCP settings to paste into Hermes, Claude Code or another agent.", null, "Copy", false, delegate
+        {
+            string exe = Process.GetCurrentProcess().MainModule.FileName.Replace("\\", "\\\\");
+            Clipboard.SetText("{\"mcpServers\": {\"box\": {\"command\": \"" + exe + "\", \"args\": [\"mcp\"]}}}");
+            status.Text = "Copied.";
+        });
     }
 
     void Options(string opens, bool onTop, string picture, bool updates, bool separate)
@@ -556,6 +594,8 @@ class Home
     {
         string mode = args.Length > 0 ? args[0] : "";
         if (mode == "admin") return args.Length == 3 ? Settings.Admin(args[1], args[2] == "on") : 1;
+        if (mode == "mcp") { Agent.Mcp(Console.OpenStandardInput(), Console.OpenStandardOutput()); return 0; }
+        if (mode == "agent") { Agent.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
         if (mode == "sound") { Sound.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
         if (mode == "autostart") { Extras.Autostart(); return 0; }
         Native.SetProcessDPIAware();
