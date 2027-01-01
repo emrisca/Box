@@ -3,6 +3,6 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Box")]
 [assembly: AssemblyProduct("Box")]
-[assembly: AssemblyVersion("0.3.4.0")]
-[assembly: AssemblyFileVersion("0.3.4.0")]
-[assembly: AssemblyInformationalVersion("0.3.4")]
+[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyFileVersion("0.4.0.0")]
+[assembly: AssemblyInformationalVersion("0.4.0")]
