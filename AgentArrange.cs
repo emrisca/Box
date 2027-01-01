@@ -120,7 +120,8 @@ static partial class Desk
         var clock = Stopwatch.StartNew();
         do
         {
-            foreach (var w in Windows()) if (!before.Windows.ContainsKey((long)w) && Real(w)) return null;
+            // A helper in the background may not take the focus for granted, so a new window is brought forward.
+            foreach (var w in Windows()) if (!before.Windows.ContainsKey((long)w) && Real(w)) { if (GetForegroundWindow() != w) Front(w); return null; }
             var front = GetForegroundWindow();
             string was;
             if (front != IntPtr.Zero && ((long)front != before.Front || (before.Windows.TryGetValue((long)front, out was) && was != Title(front)))) return null;

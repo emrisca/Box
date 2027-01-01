@@ -47,6 +47,14 @@ static partial class Desk
         return kind + " \"" + Short(e.Cached.Name ?? "") + "\"" + (string.IsNullOrEmpty(value) ? "" : " [" + Short(value) + "]");
     }
 
+    public static bool WindowsChanged(State before)
+    {
+        var now = Windows();
+        if ((long)GetForegroundWindow() != before.Front || now.Count != before.Windows.Count) return true;
+        foreach (var w in now) if (!before.Windows.ContainsKey((long)w)) return true;
+        return false;
+    }
+
     public static Message Changes(State before, State after, double scale)
     {
         var said = new StringBuilder("Done.");

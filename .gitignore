@@ -3,3 +3,9 @@ Box.exe
 box-icon.png
 agent-replay/
 recipes/
+tests/*.exe
+tests/target.state
+tests/last.json
+tests/dev/
+tests/agent.log
+tests/agent-replay/

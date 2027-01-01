@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>bench web</title>
+<style>body{font:16px sans-serif;margin:24px} input,select,button{font:inherit;margin:6px;padding:6px} .far{margin-top:1400px}</style>
+<h1>Bench web page</h1>
+<label>Email <input id="email" type="email"></label><br>
+<label>Plan <select id="plan"><option>Free</option><option>Team</option><option>Business</option></select></label><br>
+<label><input id="terms" type="checkbox"> Accept terms</label><br>
+<a href="#details" onclick="document.getElementById('more').hidden=false">Show details</a>
+<div id="more" hidden><button onclick="done.push('confirmed');save()">Confirm details</button></div>
+<div role="button" tabindex="0" onclick="done.push('custom');save()">Custom control</div>
+<div class="far"><button onclick="done.push('bottom');save()">Send feedback</button></div>
+<script>
+var done = [];
+function save() { document.title = 'bench web|' + [email.value, plan.value, terms.checked, done.join('+')].join('|'); }
+document.addEventListener('input', save); document.addEventListener('change', save); save();
+</script>

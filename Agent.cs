@@ -138,12 +138,15 @@ static class Agent
     {
         string action = Text(m, "action");
         Pointer.On = Text(m, "cursor") != "False";
+        Pointer.Brisk = Text(m, "brief") == "True";
         if (" click drag scroll type key open window arrange ".IndexOf(" " + action + " ") < 0) return Act(m);
         var before = Desk.Look();
         var answer = Act(m);
         if (answer.ContainsKey("error")) return answer;
         string nothing = action == "open" ? Desk.Opened(before, Text(m, "target")) : null;
-        Desk.Settle();
+        // In the middle of a batch only wait as long as it takes, unless a window came or went.
+        if (Text(m, "brief") != "True") Desk.Settle();
+        else { Thread.Sleep(60); if (Desk.WindowsChanged(before)) Desk.Settle(); }
         var changes = Desk.Changes(before, Desk.Look(), Scale());
         if (nothing != null) changes["text"] = nothing + "\n" + changes["text"];
         if (action == "arrange") changes["text"] = answer["text"];
@@ -163,7 +166,7 @@ static class Agent
             case "describe":
                 Point? at = null;
                 if (Text(m, "x") != "") at = new Point((int)(Number(m, "x") / Scale()), (int)(Number(m, "y") / Scale()));
-                using (Pointer.Aside()) return new Message { { "name", Desk.At(at, Text(m, "ref")) } };
+                using (at == null ? null : Pointer.Aside()) return new Message { { "name", Desk.At(at, Text(m, "ref")) } };
             case "exists": return new Message { { "ok", System.IO.File.Exists(Environment.ExpandEnvironmentVariables(Text(m, "path"))) } };
             case "release": Pointer.Release(); return done;
             case "size":
@@ -246,13 +249,27 @@ static class Agent
 
     static void Type(string text)
     {
+        // Sent in runs: one character per call with a pause costs a timer tick (15 ms) each.
+        var run = new List<Input>();
+        Action send = delegate
+        {
+            if (run.Count == 0) return;
+            if (SendInput(run.Count, run.ToArray(), Marshal.SizeOf(typeof(Input))) != run.Count) throw new Exception("Windows did not accept the input");
+            run.Clear();
+            Thread.Sleep(8);
+        };
         foreach (char c in text.Replace("\r\n", "\n"))
         {
-            if (c == '\n') Chord("enter");
-            else if (c == '\t') Chord("tab");
-            else { Key(0, c, 4); Key(0, c, 6); }   // the character itself, whatever the keyboard layout
-            Thread.Sleep(4);
+            if (c == '\n' || c == '\t') { send(); Chord(c == '\n' ? "enter" : "tab"); Thread.Sleep(8); continue; }
+            foreach (int flags in new[] { 4, 6 })   // the character itself, whatever the keyboard layout
+            {
+                var i = new Input { type = 1 };
+                i.data.keyboard.scan = (short)c; i.data.keyboard.flags = flags;
+                run.Add(i);
+            }
+            if (run.Count >= 32) send();
         }
+        send();
     }
 
     static readonly Dictionary<string, Keys> Named = new Dictionary<string, Keys>(StringComparer.OrdinalIgnoreCase)
@@ -395,7 +412,8 @@ static class Agent
         object given;
         var steps = request.TryGetValue("steps", out given) ? given as System.Collections.IEnumerable : null;
         if (steps == null) return Error("steps must be a list");
-        var said = new StringBuilder(); int n = 0;
+        var said = new StringBuilder(); int n = 0, total = 0;
+        foreach (object item in steps) total++;
         foreach (object item in steps)
         {
             var step = item as Message;
@@ -403,7 +421,8 @@ static class Agent
             if (n > 30) return new Message { { "error", "at most 30 steps" }, { "text", said.ToString() } };
             if (step == null || " click drag scroll type key open window arrange wait_for ".IndexOf(" " + Text(step, "action") + " ") < 0)
                 return new Message { { "error", "step " + n + " needs an action: click, drag, scroll, type, key, open, window, arrange or wait_for" }, { "text", said.ToString() } };
-            var one = new Message(step); one.Remove("screenshot");
+            var one = new Message(step); one.Remove("screenshot"); one.Remove("brief");
+            if (n < total) one["brief"] = true;
             var answer = Ask(one);
             said.Append(n).Append(". ").Append(Text(one, "action")).Append(": ").Append(answer.ContainsKey("error") ? "ERROR " + answer["error"] : Text(answer, "text")).Append('\n');
             if (answer.ContainsKey("error")) return new Message { { "error", "stopped at step " + n }, { "text", said.ToString() } };
@@ -539,12 +558,16 @@ class AgentHost
         if (action == "resize_desktop") return Resized(request);
         var result = ToHands(request, action);
         LastUsed = DateTime.Now;
-        if (result.ContainsKey("png") && Extras.AgentReplay) Keep(action, result["png"].ToString());
-        else if (Extras.AgentReplay && !result.ContainsKey("error") && " click drag scroll type key open window arrange ".IndexOf(" " + action + " ") >= 0)
-        {
-            var seen = ToHands(new Message { { "action", "screenshot" }, { "quiet", true } }, "screenshot");   // for the replay log only; not sent to the agent
-            if (seen.ContainsKey("png")) Keep(action, seen["png"].ToString());
-        }
+        if (!Extras.AgentReplay) return result;
+        // The replay picture is made after answering, so the agent does not wait for it.
+        bool changed = !result.ContainsKey("error") && Agent.Text(request, "brief") != "True" && " click drag scroll type key open window arrange ".IndexOf(" " + action + " ") >= 0;
+        if (result.ContainsKey("png") || changed)
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                if (result.ContainsKey("png")) { Keep(action, result["png"].ToString()); return; }
+                var seen = ToHands(new Message { { "action", "screenshot" }, { "quiet", true }, { "small", true } }, "screenshot");
+                if (seen.ContainsKey("png")) Keep(action, seen["png"].ToString());
+            });
         return result;
     }
 

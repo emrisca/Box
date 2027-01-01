@@ -1,0 +1,377 @@
+"""Agent mode benchmark. Box must be running with Agent mode on.
+
+    python tests/bench.py [name ...]
+
+Drives `Box.exe mcp` the way an agent does, against tests/Target.cs running inside Box. Each task is checked
+against what the window itself recorded, and reports time, tool calls and an estimate of the tokens the agent
+had to read (text characters / 4, pictures width * height / 750).
+"""
+import base64, json, os, re, struct, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+EXE = os.path.join(ROOT, "Box.exe")
+STATE = os.path.join(HERE, "target.state")
+TARGET = os.path.join(HERE, "target.exe")
+
+
+def build():
+    csc = os.path.join(os.environ["WINDIR"], r"Microsoft.NET\Framework64\v4.0.30319\csc.exe")
+    subprocess.run([csc, "/nologo", "/target:winexe", "/out:" + TARGET, "/r:System.Windows.Forms.dll",
+                    "/r:System.Drawing.dll", os.path.join(HERE, "Target.cs")], check=True)
+
+
+def dev():
+    """The working copy of the sources, with its own pipe names, beside the installed Box: its helper runs inside
+    Box (started by the installed one), so changes to it are tested without signing Box out."""
+    global EXE
+    folder = os.path.join(HERE, "dev")
+    os.makedirs(folder, exist_ok=True)
+    for image in ("boxdev.exe", "boxdevhost.exe"):
+        subprocess.run(["taskkill", "/F", "/IM", image], capture_output=True)
+    time.sleep(0.5)
+    sources = []
+    for name in sorted(os.listdir(ROOT)):
+        if name.endswith(".cs"):
+            with open(os.path.join(ROOT, name), encoding="utf-8-sig") as f:
+                code = f.read().replace('"Box.agent.', '"Box.dev.').replace("Local\\\\Box.agent", "Local\\\\Box.devagent")
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+                f.write(code)
+            sources.append(os.path.join(folder, name))
+    net = os.path.join(os.environ["WINDIR"], r"Microsoft.NET\Framework64\v4.0.30319")
+    flags = [os.path.join(net, "csc.exe"), "/nologo", "/lib:" + net + "\\WPF"]
+    flags += ["/r:%s.dll" % r for r in ("PresentationFramework", "PresentationCore", "WindowsBase", "System.Xaml", "System.Windows.Forms",
+              "System.Drawing", "System.Core", "System.Security", "Microsoft.CSharp", "System.Web.Extensions", "UIAutomationClient", "UIAutomationTypes")]
+    flags += ["/resource:%s,%s.txt" % (os.path.join(ROOT, "assets", n + ".txt"), n) for n in ("sunflower", "tartan", "grove")]
+    box, host = os.path.join(folder, "boxdev.exe"), os.path.join(folder, "boxdevhost.exe")
+    subprocess.run(flags + ["/target:winexe", "/main:Home", "/out:" + box] + sources, check=True)
+    subprocess.run(flags + ["/target:winexe", "/main:DevHost", "/out:" + host] + sources + [os.path.join(HERE, "DevHost.cs")], check=True)
+    real = Agent()
+    subprocess.Popen([host], creationflags=0x00000008)   # detached
+    real("open", target=box, arguments="agent")
+    EXE = box
+    mine = Agent()
+    for _ in range(40):
+        mine("list_windows")
+        if not mine.error:
+            return
+        time.sleep(0.5)
+    sys.exit("the test helper inside Box did not connect")
+
+
+class Agent:
+    def __init__(self):
+        self.p = subprocess.Popen([EXE, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.n = 0
+        self.reset()
+
+    def reset(self):
+        self.calls, self.tokens, self.log = 0, 0, []
+
+    def __call__(self, tool, **arguments):
+        self.n += 1
+        message = {"jsonrpc": "2.0", "id": self.n, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+        self.p.stdin.write((json.dumps(message) + "\n").encode())
+        self.p.stdin.flush()
+        start = time.time()
+        result = json.loads(self.p.stdout.readline())["result"]
+        text, pixels = "", 0
+        for c in result["content"]:
+            if c["type"] == "text":
+                text += c["text"] + "\n"
+            else:
+                w, h = struct.unpack(">II", base64.b64decode(c["data"][:40])[16:24])
+                pixels += w * h
+        cost = len(text) // 4 + pixels // 750
+        self.calls += 1
+        self.tokens += cost
+        self.log.append((tool, round(time.time() - start, 2), cost, result["isError"]))
+        self.error = result["isError"]
+        return text
+
+    def ref(self, screen, kind, name):
+        found = re.search(r'^(e\d+) %s "%s"' % (kind, re.escape(name)), screen, re.M)
+        if not found:
+            raise AssertionError("no %s named %r in read_screen" % (kind, name))
+        return found.group(1)
+
+    def at(self, screen, name, kind=r"\w+"):
+        found = re.search(r'^e\d+ %s "%s".*@ (\d+),(\d+)' % (kind, re.escape(name)), screen, re.M)
+        if not found:
+            raise AssertionError("no %r in read_screen" % name)
+        return int(found.group(1)), int(found.group(2))
+
+
+def state():
+    for _ in range(20):
+        try:
+            with open(STATE, encoding="utf-8-sig") as f:
+                return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+        except OSError:
+            time.sleep(0.05)
+    return {}
+
+
+def expect(key, value):
+    for _ in range(30):
+        if state().get(key) == value:
+            return
+        time.sleep(0.1)
+    raise AssertionError("%s is %r, wanted %r" % (key, state().get(key), value))
+
+
+def start(a):
+    """A fresh copy of the target window, in front."""
+    listed = a("list_windows")
+    for line in listed.splitlines():
+        if "| Box bench" in line or "| Question" in line:
+            a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
+    if os.path.exists(STATE):
+        os.remove(STATE)
+    a("open", target=TARGET)
+    a("wait_for", window="Box bench", seconds=15)
+    expect("ready", "yes")
+
+
+# ------------------------------------------------------------ tasks, written as a sensible agent would do them
+def fill_form(a):
+    s = a("read_screen")
+    a("steps", steps=[
+        {"action": "click", "ref": a.ref(s, "edit", "Name")}, {"action": "type", "text": "Ada Lovelace"},
+        {"action": "click", "ref": a.ref(s, "checkbox", "I agree")}, {"action": "click", "ref": a.ref(s, "radiobutton", "Large")},
+        {"action": "click", "ref": a.ref(s, "button", "Save")}])
+    expect("name", "Ada Lovelace"); expect("agree", "True"); expect("size", "Large"); expect("saves", "1")
+
+
+def typing(a):
+    s = a("read_screen")
+    text = "Line one: héllo wörld ✓ {braces} +plus ^caret %percent\nLine two, not tabbed\n" + "The quick brown fox. " * 25
+    a("steps", steps=[{"action": "click", "ref": a.ref(s, "document", "Notes")}, {"action": "type", "text": text}])
+    expect("notes", text.replace("\n", "\\n"))
+
+
+def dropdown(a):
+    s = a("read_screen")
+    a("click", ref=a.ref(s, "combobox", "Colour"))
+    s = a("read_screen", find="Amber")
+    a("click", ref=a.ref(s, "listitem", "Amber"))
+    expect("colour", "Amber")
+
+
+def long_list(a):
+    s = a("read_screen", find="Item 97")
+    if "Item 97" not in s:
+        s = a("read_screen")
+        x, y = a.at(s, "Item 3")
+        for _ in range(8):
+            a("scroll", x=x, y=y, amount=-10)
+            s = a("read_screen", find="Item 97")
+            if "Item 97" in s:
+                break
+    a("click", ref=a.ref(s, "listitem", "Item 97"))
+    expect("item", "Item 97")
+
+
+def tab_page(a):
+    s = a("read_screen")
+    a("click", ref=a.ref(s, "tabitem", "Advanced"))
+    s = a("read_screen", find="Reset")
+    a("click", ref=a.ref(s, "button", "Reset counters"))
+    expect("reset", "yes")
+
+
+def dialog(a):
+    s = a("read_screen")
+    said = a("click", ref=a.ref(s, "button", "Open dialog"))
+    if not re.search(r'^e\d+ button "Yes"', said, re.M):
+        said = a("read_screen")
+    a("click", ref=a.ref(said, "button", "Yes"))
+    expect("answer", "Yes")
+
+
+def slow_load(a):
+    s = a("read_screen")
+    a("click", ref=a.ref(s, "button", "Load report"))
+    a("wait_for", text="Report ready", seconds=15)
+    s = a("read_screen", find="Report ready")
+    a("click", ref=a.ref(s, "button", "Report ready"))
+    expect("report", "opened")
+
+
+def slider(a):
+    s = a("read_screen")
+    x, y = a.at(s, "Volume", "slider")
+    a("click", x=x, y=y)
+    a("key", keys="end")
+    expect("volume", "100")
+
+
+def painted(a):
+    picture_needed = a("read_screen", find="circle")
+    assert "circle" not in picture_needed.lower().split("window:")[0]
+    a("screenshot", small=True)
+    s = a("read_screen", find="report.txt")
+    x, y = a.at(s, "report.txt")
+    # The red square is at (585, 425) in the form and the label's centre at (120, 450), in real pixels.
+    scale = float(os.environ.get("BENCH_SCALE", "0"))
+    assert scale, "screen scale unknown"
+    a("click", x=int(x + (360 + 225 - 120) * scale), y=int(y + (370 + 55 - 450) * scale))
+    expect("canvas", "red")
+
+
+def context_menu(a):
+    s = a("read_screen")
+    x, y = a.at(s, "report.txt")
+    said = a("click", x=x, y=y, button="right")
+    s = a("read_screen", find="Duplicate")
+    a("click", ref=a.ref(s, "menuitem", "Duplicate"))
+    expect("menu", "duplicate")
+
+
+def scrolled_button(a):
+    s = a("read_screen")
+    x, y = a.at(s, "Row 1", "button")
+    for _ in range(6):
+        a("scroll", x=x, y=y, amount=-10)
+        s = a("read_screen", find="Row 20")
+        if '"Row 20"' in s:
+            break
+    a("click", ref=a.ref(s, "button", "Row 20"))
+    expect("row", "20")
+
+
+def password_hidden(a):
+    s = a("read_screen")
+    assert "dummy-secret" not in s, "password text was read"
+
+
+def stale_ref(a):
+    s = a("read_screen")
+    save = a.ref(s, "button", "Save")
+    a("read_screen", find="Notes")
+    a("click", ref=save)
+    expect("saves", "1")
+
+
+def keyboard_only(a):
+    """Tab between fields and press space and enter, no mouse."""
+    s = a("read_screen")
+    a("steps", steps=[{"action": "click", "ref": a.ref(s, "edit", "Name")}, {"action": "type", "text": "Grace\t"},
+                      {"action": "key", "keys": "ctrl+a"}])
+    expect("name", "Grace")
+
+
+def many_small_steps(a):
+    """Twelve clicks in one call: how long each costs."""
+    s = a("read_screen")
+    agree = a.ref(s, "checkbox", "I agree")
+    a("steps", steps=[{"action": "click", "ref": agree}] * 12)
+    expect("agree", "False")
+
+
+def latency(a):
+    """The cheap look-only tools."""
+    for _ in range(3):
+        a("list_windows")
+        a("read_screen", find="Save")
+        a("screenshot")
+        a("screenshot", small=True)
+        a("screenshot", changed=True)
+
+
+def web_title(a):
+    for line in a("list_windows").splitlines():
+        if "| bench web|" in line:
+            return line
+    return ""
+
+
+def web_open(a):
+    url = "file:///" + os.path.join(HERE, "page.html").replace("\\", "/")
+    for line in a("list_windows").splitlines():
+        if "bench web|" in line:
+            a("window", id=line.split("|")[0].strip(), do="close")
+    a("open", target="brave.exe", arguments='--app="%s"' % url)
+    a("wait_for", window="bench web", seconds=20)
+    a.reset()
+
+
+def web_form(a):
+    """A page in the browser: a field, a dropdown, a checkbox, a link that reveals a button, a div acting as one."""
+    web_open(a)
+    s = a("read_screen")
+    a("steps", steps=[{"action": "click", "ref": a.ref(s, "edit", "Email")}, {"action": "type", "text": "ada@example.com"},
+                      {"action": "click", "ref": a.ref(s, "checkbox", "Accept terms")},
+                      {"action": "click", "ref": a.ref(s, "combobox", "Plan")}, {"action": "type", "text": "Bus"},
+                      {"action": "key", "keys": "enter"}, {"action": "click", "ref": a.ref(s, "hyperlink", "Show details")}])
+    s = a("read_screen", find="Confirm")
+    a("click", ref=a.ref(s, "button", "Confirm details"))
+    s = a("read_screen", find="Custom")
+    a("click", ref=a.ref(s, "button", "Custom control"))
+    seen = web_title(a)
+    assert "ada@example.com|Business|true|confirmed+custom" in seen, "the page says " + seen
+
+
+def web_below_fold(a):
+    """A button far down a page."""
+    web_open(a)
+    s = a("read_screen", find="Send feedback")
+    if 'button "Send feedback"' not in s:
+        x, y = a.at(a("read_screen", find="Bench web page"), "Bench web page")
+        for _ in range(8):
+            a("scroll", x=x, y=y + 200, amount=-10)
+            s = a("read_screen", find="Send feedback")
+            if 'button "Send feedback"' in s:
+                break
+    a("click", ref=a.ref(s, "button", "Send feedback"))
+    assert "bottom" in web_title(a), "the button was not clicked"
+
+
+TASKS = [web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+         scrolled_button, password_hidden, stale_ref]
+
+
+def main(names):
+    subprocess.run(["taskkill", "/F", "/IM", "target.exe"], capture_output=True)
+    time.sleep(0.3)
+    build()
+    if "--dev" in names:
+        names = [n for n in names if n != "--dev"]
+        dev()
+    a = Agent()
+    size = a("screenshot", small=True)
+    start(a)
+    # screenshot pixels per real pixel, from where the window says it is
+    listed = a("list_windows")
+    width = int(re.search(r"\| Box bench \| \d+,\d+,(\d+),", listed).group(1))
+    os.environ["BENCH_SCALE"] = str(width / 916.0)
+    results = []
+    for task in TASKS:
+        if names and task.__name__ not in names:
+            continue
+        try:
+            start(a)
+            a.reset()
+            begun = time.time()
+            task(a)
+            outcome = "ok"
+        except Exception as e:  # a failure is a finding, not a reason to stop
+            outcome = "FAIL " + str(e)[:200]
+        results.append((task.__name__, outcome, round(time.time() - begun, 1), a.calls, a.tokens))
+        print("%-16s %6.1fs %3d calls %6d tokens  %s" % (task.__name__, results[-1][2], a.calls, a.tokens, outcome), flush=True)
+        slowest = sorted(a.log, key=lambda r: -r[1])[:3]
+        if task.__name__ == "latency":
+            by_tool = {}
+            for tool, took, cost, _ in a.log:
+                by_tool.setdefault(tool, []).append((took, cost))
+            for tool, seen in by_tool.items():
+                print("                 %s: %.2fs, %d tokens" % (tool, sum(t for t, _ in seen) / len(seen), sum(c for _, c in seen) / len(seen)))
+        print("                 slowest: " + ", ".join("%s %.2fs" % (t, s) for t, s, _, _ in slowest))
+    print("TOTAL %.1fs %d calls %d tokens, %d of %d passed" % (
+        sum(r[2] for r in results), sum(r[3] for r in results), sum(r[4] for r in results),
+        sum(r[1] == "ok" for r in results), len(results)))
+    json.dump(results, open(os.path.join(HERE, "last.json"), "w"))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

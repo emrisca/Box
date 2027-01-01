@@ -92,6 +92,29 @@ static partial class Desk
 
     // ------------------------------------------------------------ the screen as controls
     static readonly Dictionary<string, AutomationElement> refs = new Dictionary<string, AutomationElement>();
+    // A control keeps its ref for as long as it exists, and a ref is never given to another control, so an old
+    // one can fail but cannot click the wrong thing.
+    static readonly Dictionary<string, string> known = new Dictionary<string, string>();
+    static int made;
+
+    static string Ref(AutomationElement e)
+    {
+        string who = string.Join(".", Array.ConvertAll(e.GetRuntimeId(), n => n.ToString())), id;
+        if (!known.TryGetValue(who, out id))
+        {
+            if (known.Count > 5000) { known.Clear(); refs.Clear(); }
+            known[who] = id = "e" + (++made);
+        }
+        refs[id] = e;
+        return id;
+    }
+
+    // Window furniture that every window has and that nobody needs listed: scroll bar parts and the system menu.
+    static bool Clutter(ControlType kind, string name)
+    {
+        return kind == ControlType.Thumb || kind == ControlType.TitleBar || (kind == ControlType.MenuBar && name == "System Menu Bar")
+            || (kind == ControlType.MenuItem && name == "System") || name.StartsWith("Back by ") || name.StartsWith("Forward by ");
+    }
 
     // UI Automation wants a thread of its own that does not own windows.
     static T Apart<T>(Func<T> work)
@@ -124,9 +147,9 @@ static partial class Desk
             using (keep.Activate())
                 all = AutomationElement.FromHandle(handle).FindAll(TreeScope.Descendants,
                     new AndCondition(Automation.ControlViewCondition, new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
-            if (keepRefs) refs.Clear();
             var lines = new StringBuilder("Window: " + Title(handle) + "\nref kind \"name\" [value] @ centre\n");
             int count = 0;
+            var spots = new HashSet<string>();
             foreach (AutomationElement e in all)
             {
                 var box = e.Cached.BoundingRectangle;
@@ -139,8 +162,15 @@ static partial class Desk
                 var kind = e.Cached.ControlType;   // empty fields are listed too, so they can be clicked
                 if (name == "" && value == "" && kind != ControlType.Edit && kind != ControlType.ComboBox && kind != ControlType.Document) continue;
                 if (find != "" && (name + " " + value).IndexOf(find, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                string id = "e" + (++count);
-                if (keepRefs) refs[id] = e;
+                if (Clutter(kind, name)) continue;
+                // Apps often report a label again at the same spot as its button or link: list it once.
+                string spot = name + "@" + (int)((box.X + box.Width / 2) / 6) + "," + (int)((box.Y + box.Height / 2) / 6);
+                if (name != "" && value == "" && (kind == ControlType.Text || kind == ControlType.Group || kind == ControlType.Image) && spots.Contains(spot)) continue;
+                spots.Add(spot);
+                count++;
+                string id;
+                try { id = keepRefs ? Ref(e) : "-"; }
+                catch (ElementNotAvailableException) { continue; }
                 lines.Append(id).Append(' ').Append(e.Cached.ControlType.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant())
                     .Append(" \"").Append(Short(name)).Append('"').Append(value == "" || value == name ? "" : " [" + Short(value) + "]")
                     .Append(e.Cached.IsEnabled ? "" : " (disabled)")
@@ -207,7 +237,7 @@ static partial class Desk
         using (var small = new Bitmap(96, 54))
         {
             using (var g = Graphics.FromImage(full)) g.CopyFromScreen(0, 0, 0, 0, screen.Size);
-            using (var g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.DrawImage(full, 0, 0, 96, 54); }
+            using (var g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(full, 0, 0, 96, 54); }
             var seen = new byte[96 * 54];
             for (int y = 0; y < 54; y++) for (int x = 0; x < 96; x++) seen[y * 96 + x] = small.GetPixel(x, y).G;
             return seen;
@@ -218,14 +248,16 @@ static partial class Desk
     public static void Settle()
     {
         var clock = Stopwatch.StartNew();
-        Thread.Sleep(300);
+        Thread.Sleep(50);
         var last = Glance();
-        while (clock.ElapsedMilliseconds < 3000)
+        int quiet = 0;
+        while (clock.ElapsedMilliseconds < 2500)
         {
-            Thread.Sleep(200);
+            Thread.Sleep(50);
             var now = Glance(); int changed = 0;
             for (int i = 0; i < now.Length; i++) if (Math.Abs(now[i] - last[i]) > 12) changed++;
-            if (changed < 3) return;
+            quiet = changed < 3 ? quiet + 1 : 0;
+            if (quiet == 2) return;
             last = now;
         }
     }
@@ -245,7 +277,7 @@ static partial class Desk
                 foreach (var w in Windows())
                 {
                     if (Title(w).IndexOf(title, StringComparison.OrdinalIgnoreCase) < 0 || (title == "" && w != GetForegroundWindow())) continue;
-                    try { if (((string)Read(((long)w).ToString(), text, 1, false)["text"]).Contains("\ne1 ")) return; }
+                    try { if (((string)Read(((long)w).ToString(), text, 1, false)["text"]).Contains("Nothing readable here") == false) return; }
                     catch (Exception) { }   // the window changed while it was being read
                 }
             }
