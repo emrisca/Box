@@ -145,10 +145,14 @@ static partial class Desk
                 "$a | Where-Object { $_ -like '*" + name + "*' } | Sort-Object -Unique", 60);
         if (name == "") throw new ArgumentException("give name");
         if (todo == "uninstall")
-            return Shell("$p = @(Get-AppxPackage | Where-Object { $_.Name -eq '" + name + "' }); if (-not $p) { $p = @(Get-AppxPackage | Where-Object { $_.Name -like '*" + name + "*' -and -not $_.IsFramework }) }; " +
-                "if ($p.Count -eq 0) { 'No Store app matches. Programs installed for the whole PC are removed in Settings, by an administrator.' } " +
+            // winget knows what it installed. Asked first: a program can also carry a small Store package of the same name.
+            return Shell("$id = '" + name + "'; $null = winget list --id $id -e --accept-source-agreements --disable-interactivity; " +
+                "if ($LASTEXITCODE -eq 0) { $said = winget uninstall --id $id -e --silent --accept-source-agreements --disable-interactivity; " +
+                "if ($LASTEXITCODE -eq 0) { 'Removed ' + $id + '.' } else { 'winget could not remove it:'; $said | Where-Object { $_ -match '[a-z]{3}' } | Select-Object -Last 3 }; return }; " +
+                "$p = @(Get-AppxPackage | Where-Object { $_.Name -eq '" + name + "' }); if (-not $p) { $p = @(Get-AppxPackage | Where-Object { $_.Name -like '*" + name + "*' -and -not $_.IsFramework }) }; " +
+                "if ($p.Count -eq 0) { 'Nothing by that id or Store name. Programs installed for the whole PC are removed in Settings, by an administrator.' } " +
                 "elseif ($p.Count -gt 1) { 'Several match; name one:'; $p.Name } " +
-                "else { try { $p[0] | Remove-AppxPackage -ErrorAction Stop; 'Removed ' + $p[0].Name + ' for this account.' } catch { 'Windows would not remove it: ' + $_.Exception.Message.Split([char]10)[0] } }", 90);
+                "else { try { $p[0] | Remove-AppxPackage -ErrorAction Stop; 'Removed ' + $p[0].Name + ' for this account.' } catch { 'Windows would not remove it: ' + $_.Exception.Message.Split([char]10)[0] } }", 110);
         if (todo == "install")
         {
             bool store = Regex.IsMatch(name, "^(9[A-Z0-9]{11}|XP[A-Z0-9]{11,12})$");
