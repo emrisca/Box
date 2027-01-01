@@ -31,15 +31,24 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 2. Click **Copy** under **Connect an agent** and paste it into your agent's MCP settings.
 3. Sign out of Box if it is running, then **Start Box**.
 
-An agent can read the screen as named buttons and fields (not every app exposes them), click and type, wait for things to appear and manage windows. Three more switches on the Agent tab:
+**What an agent can do**
 
+- Read the screen as named buttons and fields (not every app exposes them), click, type, manage windows and wait for things.
+- Several steps in one call. Actions answer with what changed, so pictures are only sent when asked for, whole, half size, one area or just what changed.
+- Use your **drop box** (`Public Documents\Box Drop`): add files on the Agent tab or drop them on Box's title bar, and collect results from `out`.
+- Follow a task you showed it: click **Teach** in the Box title bar, do it once, click **Stop rec**. Box saves the steps in `recipes` for the agent to read and adapt. It never replays them by itself, and passwords are left out. Do not use it in games.
+- Run on a schedule: ask an agent that has its own scheduler (Hermes does) to do a task every morning, with **Let agents start Box** on.
+
+**Your side**
+
+- **Ask before risky steps** (on): you get Allow or Deny before a delete, send, buy, install and the like. It goes by the button's name or the command, so it can miss things.
+- **Take over**: click or type in Box while an agent is working and it pauses until you click **You have it - hand back**. The title bar says when it is working; click that to stop it.
+- **Live mini view** (on): a small picture on top of your desktop while Box is minimized, updated every second.
+- **Replay pictures** (on) and **Replay timeline**: step through what it did. Actions also go into `agent.log` (typed text is left out).
 - **Commands and files** (off): run commands and read or write files directly. Under your own account it asks first. Turning it off does not stop an agent from typing into a terminal it can see.
 - **Let agents start Box** (off): an agent may open Box and sign in with your saved password.
-- **Replay pictures** (on): saves what the agent saw after each step in `agent-replay`, the newest 500.
 
-If you click or type in Box while an agent is working, it is paused until you click **You have it - hand back** in the title bar.
-
-The title bar says when an agent is working; click it to stop the agent, and again to allow it. Minimizing moves Box off screen, because Windows stops drawing a minimized one. Click its taskbar button to bring it back. Every action goes into `agent.log` next to Box.exe (what is typed is left out).
+Minimizing moves Box off screen, because Windows stops drawing a minimized one. Click its taskbar button or the mini view to bring it back.
 
 Agent mode is not a sandbox. Under your account the agent can reach your files and saved sign-ins, and any program running as you can use Box while it is on. With another account you need **Helpers for other accounts** once (admin). It always shares your PC and network.
 

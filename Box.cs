@@ -220,7 +220,7 @@ class Home
       <Button x:Name='OptionsTab' Content='Options' FontWeight='SemiBold' Margin='0,0,8,0'/>
       <Button x:Name='AgentTab' Content='Agent' FontWeight='SemiBold'/>
     </StackPanel>
-    <StackPanel x:Name='Rows'/>
+    <ScrollViewer x:Name='Scroll' VerticalScrollBarVisibility='Auto'><StackPanel x:Name='Rows' Margin='0,0,6,0'/></ScrollViewer>
     <Border BorderBrush='#262626' BorderThickness='0,1,0,0' Padding='0,16,0,0'>
       <StackPanel>
         <TextBlock Text='While you use it' FontSize='16' FontWeight='SemiBold' Margin='0,0,0,6'/>
@@ -258,6 +258,13 @@ class Home
     Home()
     {
         status = (TextBlock)window.FindName("Status"); rows = (StackPanel)window.FindName("Rows");
+        ((ScrollViewer)window.FindName("Scroll")).MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 530);   // long tabs scroll
+        window.AllowDrop = true;
+        window.Drop += delegate(object s, DragEventArgs e)
+        {
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files != null) status.Text = DropBox.Add(files) + " added to the drop box.";
+        };
         start = (Button)window.FindName("Start"); signOut = (Button)window.FindName("SignOut"); remove = (Button)window.FindName("Remove");
         var icon = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName);
         var image = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
@@ -279,7 +286,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
+                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.MiniView = true; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
             });
         };
 
@@ -366,7 +373,7 @@ class Home
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
         bool agent = Extras.AgentMode, others = Account.ForOthers;
-        string now = "" + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
+        string now = "" + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -482,6 +489,21 @@ class Home
             delegate { Extras.AgentStart = !start; drawn = ""; Refresh(); });
         Row("Replay pictures", "Saves what the agent saw after each step, in agent-replay next to Box. It can include private things on screen.", replay,
             replay ? "Turn off" : "Turn on", false, delegate { Extras.AgentReplay = !replay; drawn = ""; Refresh(); });
+        bool ask = Extras.AskFirst, mini = Extras.MiniView;
+        Row("Ask before risky steps", "Asks you before an agent deletes, sends, buys, installs and the like. It can miss some.", ask, ask ? "Turn off" : "Turn on", false,
+            delegate { Extras.AskFirst = !ask; drawn = ""; Refresh(); });
+        Row("Live mini view", "A small picture of Box stays on top while Box is minimized.", mini, mini ? "Turn off" : "Turn on", false,
+            delegate { Extras.MiniView = !mini; drawn = ""; Refresh(); });
+        Row("Replay timeline", "Step through what the agent did.", null, "Open", false, delegate { Timeline.Show(window); });
+        Row("Drop box · add", "Give the agent files. You can also drop them on this window or the Box title bar.", null, "Add files...", false, delegate
+        {
+            var pick = new OpenFileDialog { Multiselect = true };
+            if (pick.ShowDialog(window) == true) status.Text = DropBox.Add(pick.FileNames) + " added to the drop box.";
+        });
+        Row("Drop box · results", "What the agent hands back. Any account on this PC can read the drop box.", null, "Open", false, delegate
+        {
+            DropBox.Make(); Process.Start("explorer.exe", "\"" + DropBox.Out + "\"");
+        });
         Row("Connect an agent", "Copies the MCP settings to paste into Hermes, Claude Code or another agent.", null, "Copy", false, delegate
         {
             string exe = Process.GetCurrentProcess().MainModule.FileName.Replace("\\", "\\\\");
@@ -631,7 +653,7 @@ class Home
         string mode = args.Length > 0 ? args[0] : "";
         if (mode == "admin") return args.Length == 3 ? Settings.Admin(args[1], args[2] == "on") : 1;
         if (mode == "mcp") { Agent.Mcp(Console.OpenStandardInput(), Console.OpenStandardOutput()); return 0; }
-        if (mode == "agent") { Agent.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
+        if (mode == "agent") { if (args.Length > 1 && args[1] == "launch") Agent.Launch(); else Agent.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
         if (mode == "sound") { Sound.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
         if (mode == "quiet") { Quiet.Start(); return 0; }
         if (mode == "autostart") { Extras.Autostart(); return 0; }

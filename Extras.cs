@@ -43,7 +43,7 @@ static class Extras
             Set("Agent", value ? "1" : "");
             using (var k = Registry.CurrentUser.CreateSubKey(Run))
                 if (value) k.SetValue("BoxAgent", "\"" + Process.GetCurrentProcess().MainModule.FileName + "\" agent auto");
-                else k.DeleteValue("BoxAgent", false);
+                else { k.DeleteValue("BoxAgent", false); ArmFastStart(false); }
         }
     }
 
@@ -52,6 +52,18 @@ static class Extras
     public static bool ShellAllowed { get { return AgentShell == "own" || (AgentShell == "account" && Account.InUse); } }
     public static bool AgentStart { get { return Get("AgentStart") == "1"; } set { Set("AgentStart", value ? "1" : ""); } }
     public static bool AgentReplay { get { return Get("AgentReplay") != "0"; } set { Set("AgentReplay", value ? "" : "0"); } }   // on unless turned off
+
+    public static bool AskFirst { get { return Get("AskFirst") != "0"; } set { Set("AskFirst", value ? "" : "0"); } }      // on unless turned off
+    public static bool MiniView { get { return Get("MiniView") != "0"; } set { Set("MiniView", value ? "" : "0"); } }      // on unless turned off
+
+    // Before Box signs in: Windows runs RunOnce well before startup programs, so the agent helper connects sooner.
+    // The entry is used up by that sign in and changes no Windows setting.
+    public static void ArmFastStart(bool on)
+    {
+        using (var k = Registry.CurrentUser.CreateSubKey(Run + "Once"))
+            if (on) k.SetValue("BoxAgentNow", "\"" + Process.GetCurrentProcess().MainModule.FileName + "\" agent launch");
+            else k.DeleteValue("BoxAgentNow", false);
+    }
 
     // What to open when the second desktop signs in: "" for nothing, "roblox", or the path of a program or shortcut.
     public static string Opens

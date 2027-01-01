@@ -14,7 +14,7 @@ using System.Windows.Automation;
 using System.Windows.Forms;
 using Message = System.Collections.Generic.Dictionary<string, object>;
 
-static class Desk
+static partial class Desk
 {
     delegate bool EachWindow(IntPtr window, IntPtr extra);
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
@@ -35,6 +35,8 @@ static class Desk
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int which, out int value, int size);
 
     static string Title(IntPtr window) { var text = new StringBuilder(300); GetWindowText(window, text, text.Capacity); return text.ToString(); }
+
+    public static string FrontTitle() { return Title(GetForegroundWindow()); }
 
     // ------------------------------------------------------------ windows
     static List<IntPtr> Windows()

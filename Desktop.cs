@@ -133,6 +133,7 @@ class BoxForm : Form
 {
     public const int Grip = 5;
     public bool Full, Sizing;   // covering the whole screen; being dragged or resized right now
+    public bool IsParked { get { return parked != null; } }
     public bool Agentic;        // Agent mode: never minimise, because Windows then stops drawing the second desktop
     Point? parked;              // where the window was before it was moved out of sight
 
@@ -342,6 +343,24 @@ static class Desktop
             form.BeginInvoke(new Action(delegate { if (form.WindowState == FormWindowState.Minimized) { form.Park(); Thread.Sleep(300); } }));
         };
         float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
+        host.Confirm = delegate(string what) { return (bool)form.Invoke(new Func<bool>(delegate { return Risk.Ask(what); })); };
+        var teach = new Button { Dock = DockStyle.Right, Width = (int)(90 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9), Text = "Teach" };
+        teach.FlatAppearance.BorderSize = 0;
+        teach.Click += delegate
+        {
+            try
+            {
+                if (!host.Teaching) { host.Record(true); teach.Text = "Stop rec"; return; }
+                string steps = host.Record(false); teach.Text = "Teach";
+                if (steps == "") { Choose(form, "Teach", "Nothing was recorded.", "OK"); return; }
+                Directory.CreateDirectory(Recipes.Folder);
+                string name = Recipes.Save("", steps);
+                if (Choose(form, "Saved", "Saved as \"" + name + "\". Open it to check or rename it.", "Done", "Open") == 1)
+                    System.Diagnostics.Process.Start("notepad.exe", "\"" + Path.Combine(Recipes.Folder, name + ".txt") + "\"");
+            }
+            catch (Exception e) { Choose(form, "Teach", e.Message, "OK"); }
+        };
+        MiniView mini = null;
         var mark = new Button { Dock = DockStyle.Right, Width = (int)(190 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9) };
         mark.FlatAppearance.BorderSize = 0;
         mark.Click += delegate { if (host.Paused) host.Paused = false; else host.Stopped = !host.Stopped; };
@@ -352,13 +371,28 @@ static class Desktop
         look.Tick += delegate
         {
             bool busy = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
+            teach.ForeColor = host.Teaching ? Color.FromArgb(255, 90, 90) : Theme.Gdi(Theme.Now.Dim);
+            bool hidden = (form.IsParked || form.WindowState == FormWindowState.Minimized) && Extras.MiniView;
+            if (hidden && mini == null && form.IsParked) { mini = new MiniView(form, host.Peek); mini.Show(); }
+            else if (!hidden && mini != null) { mini.Close(); mini = null; }
             mark.Text = host.Stopped ? "Agent stopped - allow" : host.Paused ? "You have it - hand back" : busy ? "Agent working - STOP" : host.HasHands ? "Agent ready - stop" : "Agent mode (not ready)";
             mark.ForeColor = host.Stopped || host.Paused || busy ? (Theme.Now.Light ? Color.FromArgb(150, 80, 0) : Color.FromArgb(255, 176, 32)) : Theme.Gdi(Theme.Now.Dim);
         };
         look.Start();
-        form.Disposed += delegate { look.Dispose(); };
+        form.Disposed += delegate { look.Dispose(); if (mini != null) mini.Close(); };
         foreach (Control c in form.Controls)
-            if (c is Panel && c.Dock == DockStyle.Top) { c.Controls.Add(mark); c.Controls.SetChildIndex(mark, 1); }   // left of the buttons
+            if (c is Panel && c.Dock == DockStyle.Top)
+            {
+                c.Controls.Add(mark); c.Controls.SetChildIndex(mark, 1);   // left of the buttons
+                c.Controls.Add(teach); c.Controls.SetChildIndex(teach, 1);
+                // Files dropped on the title bar go to the agent's drop box.
+                foreach (Control part in new Control[] { c, c.Controls[0] })
+                {
+                    part.AllowDrop = true;
+                    part.DragEnter += delegate(object s, DragEventArgs e) { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
+                    part.DragDrop += delegate(object s, DragEventArgs e) { DropBox.Add((string[])e.Data.GetData(DataFormats.FileDrop)); };
+                }
+            }
     }
 
     public static void Log(string text)
@@ -537,6 +571,9 @@ static class Desktop
                 }));
                 Sound.Receive(Log);
                 if (Extras.AgentMode) AddAgent(form);
+                uint childId;
+                // A RunOnce entry is used by the next sign in, so only set it when this connect is one.
+                if (Extras.AgentMode && !Account.InUse && !(Native.WTSGetChildSessionId(out childId) && childId != uint.MaxValue)) Extras.ArmFastStart(true);
                 Log("connecting");
                 client.Connect();
             }
