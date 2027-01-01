@@ -9,7 +9,10 @@ Agent mode on (the agent tests run inside it). See RELEASING.md.
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-GH = shutil.which("gh") or r"C:\Program Files\GitHub CLI\gh.exe"
+# The installed GitHub CLI first: a copy bundled inside another app may not be runnable by git.
+GH = r"C:\Program Files\GitHub CLI\gh.exe"
+if not os.path.exists(GH):
+    GH = shutil.which("gh") or "gh"
 problems = []
 
 
