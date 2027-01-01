@@ -304,6 +304,16 @@ def web_title(a):
     return ""
 
 
+def wait_title(a, wanted):
+    """The browser updates the window's title a moment after the page does."""
+    for _ in range(20):
+        seen = web_title(a)
+        if wanted in seen:
+            return
+        time.sleep(0.1)
+    raise AssertionError("the page says " + seen)
+
+
 def web_open(a):
     url = "file:///" + HERE_PAGE.replace("\\", "/")
     for line in a("list_windows").splitlines():
@@ -326,8 +336,7 @@ def web_form(a):
     a("click", ref=a.ref(s, "button", "Confirm details"))
     s = a("read_screen", find="Custom")
     a("click", ref=a.ref(s, "button", "Custom control"))
-    seen = web_title(a)
-    assert "ada@example.com|Business|true|confirmed+custom" in seen, "the page says " + seen
+    wait_title(a, "ada@example.com|Business|true|confirmed+custom")
 
 
 def web_below_fold(a):
@@ -342,7 +351,7 @@ def web_below_fold(a):
             if 'button "Send feedback"' in s:
                 break
     a("click", ref=a.ref(s, "button", "Send feedback"))
-    assert "bottom" in web_title(a), "the button was not clicked"
+    wait_title(a, "bottom")
 
 
 def already_open(a):
