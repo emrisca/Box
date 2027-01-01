@@ -445,6 +445,9 @@ static class Desktop
             {
                 // Left to right after the title: status, Take over, Stop, Teach.
                 foreach (Control part in new Control[] { teach, stop, take, state }) { c.Controls.Add(part); c.Controls.SetChildIndex(part, 1); }
+                // Everything that is not a button drags the window: the bar itself, its rules and the status words.
+                Drag(form, c); Drag(form, state);
+                foreach (Control inside in c.Controls) if (!(inside is Button) && !(inside is BarTitle)) Drag(form, inside);
                 // Files dropped on the title bar go to the agent's drop box.
                 var parts = new System.Collections.Generic.List<Control> { c };
                 foreach (Control inside in c.Controls) parts.Add(inside);
