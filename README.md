@@ -2,9 +2,9 @@
 
 # Box
 
-A second Windows desktop that lives in a window. Run a game in it, click out to get back to your own desktop.
+A second Windows desktop that lives in a window. Run programs in it while you keep using your own desktop.
 
-I built it to run Roblox next to whatever else I'm doing. It uses a Windows feature called child sessions, so there is no virtual machine and no driver.
+It has its own windows, mouse and keyboard focus, so a game, a long install or a second sign-in can stay out of your way. I built it to run Roblox next to whatever else I'm doing. It uses a Windows feature called child sessions, so there is no virtual machine and no driver.
 
 ![Box setup screen](screenshot.png)
 
@@ -27,12 +27,12 @@ Buttons marked **admin** show a Windows permission prompt. Each one can be turne
 
 ## While playing
 
-- **Ctrl+Alt+Esc** (left Ctrl) gets you out: it frees the mouse and puts Box behind your other windows, even when pinned. Games inside keep running.
+- **Ctrl+Alt+Esc** (left Ctrl) gets you out: it frees the mouse and puts Box behind your other windows, even when pinned. Programs inside keep running.
 - The speaker button in the title bar mutes Box without touching your other sound.
 - If the connection drops, Box says why in plain words and offers **Reconnect**. If Windows' remote display driver crashes, Box reconnects by itself.
 - Drag an edge to resize the window, or double-click the title bar to maximize it. The picture follows the window's size. If a big window feels slow, lower **Picture size** in Options.
 - **Ctrl+Alt+Enter** (left Ctrl) fills the whole screen, and back. Rest the pointer on the top edge to get the title bar.
-- Close Roblox on your main desktop first.
+- Some programs run only once per PC. Close them on your main desktop first (Roblox is one).
 - **Right Ctrl** keeps the mouse inside the window. Press it again to let go.
 - To turn the camera without hitting an edge, turn on Shift Lock, then press **Ctrl+Alt+\\**.
 

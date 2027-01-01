@@ -32,7 +32,7 @@ class Theme
     public static string Paint(string xaml)
     {
         var t = Now;
-        xaml = Regex.Replace(xaml, "#(000000|FFFFFF|0C0C0C|262626|333333|9A9A9A)", delegate(Match m)
+        xaml = Regex.Replace(xaml, "#(000000|FFFFFF|0C0C0C|262626|333333|9A9A9A)(?![0-9A-Fa-f])", delegate(Match m)
         {
             switch (m.Groups[1].Value)
             {

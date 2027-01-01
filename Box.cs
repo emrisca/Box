@@ -182,9 +182,17 @@ class Home
     <Button x:Name='Minimize' AutomationProperties.Name='Minimize' DockPanel.Dock='Right' Content='&#xE921;' FontFamily='Segoe MDL2 Assets' FontSize='10' Width='46' Padding='0' BorderThickness='0' Background='#0C0C0C' ToolTip='Minimize'/>
     <TextBlock Text='Box' Margin='14,0,0,0' VerticalAlignment='Center' FontSize='12' Foreground='#9A9A9A'/>
   </DockPanel>
+  <Grid>
+  <!-- Behind the content and fading out, so it takes no room of its own. -->
+  <Border x:Name='Flower' Width='330' Height='300' HorizontalAlignment='Right' VerticalAlignment='Top' IsHitTestVisible='False' Visibility='Collapsed'>
+    <Border.OpacityMask>
+      <RadialGradientBrush Center='0.66,0.34' GradientOrigin='0.66,0.34' RadiusX='0.62' RadiusY='0.62'>
+        <GradientStop Color='Black' Offset='0.4'/><GradientStop Color='#B0000001' Offset='0.65'/><GradientStop Color='Transparent' Offset='0.98'/>
+      </RadialGradientBrush>
+    </Border.OpacityMask>
+  </Border>
   <StackPanel Margin='32,24,32,24'>
     <DockPanel>
-    <Border x:Name='Flower' DockPanel.Dock='Right' Width='104' Height='94' Margin='0,-20,0,-22' Visibility='Collapsed' ClipToBounds='True'/>
     <StackPanel Orientation='Horizontal'>
       <Image x:Name='Mark' Width='40' Height='40' Margin='0,0,14,0'/>
       <StackPanel>
@@ -210,9 +218,9 @@ class Home
     <StackPanel x:Name='Rows'/>
     <Border BorderBrush='#262626' BorderThickness='0,1,0,0' Padding='0,16,0,0'>
       <StackPanel>
-        <TextBlock Text='While you play' FontSize='16' FontWeight='SemiBold' Margin='0,0,0,6'/>
+        <TextBlock Text='While you use it' FontSize='16' FontWeight='SemiBold' Margin='0,0,0,6'/>
         <TextBlock TextWrapping='Wrap' Foreground='#9A9A9A' LineHeight='22'>
-          Close Roblox on your main desktop first. When Box asks you to sign in, type your Windows password, not your PIN.<LineBreak/>
+          Programs that only run once per PC, like Roblox, must be closed on your main desktop first. When Box asks you to sign in, type your Windows password, not your PIN.<LineBreak/>
           <Run Foreground='#FFFFFF'>Right Ctrl</Run> keeps the mouse inside the window.<LineBreak/>
           <Run Foreground='#FFFFFF'>Ctrl+Alt+Enter</Run> fills the whole screen, and back.<LineBreak/>
           <Run Foreground='#FFFFFF'>Ctrl+Alt+Esc</Run> gets you out of Box, even when it fills the screen.<LineBreak/>
@@ -227,6 +235,7 @@ class Home
       <Button x:Name='SignOut' Content='Sign out Box' DockPanel.Dock='Right' Margin='0,0,10,0'/>
     </DockPanel>
   </StackPanel>
+  </Grid>
   </StackPanel>
   </Border>
 </Window>";
@@ -254,7 +263,7 @@ class Home
         start.Click += delegate { Process.Start(Process.GetCurrentProcess().MainModule.FileName, "open"); status.Text = "Opening Box. Sign in if Windows asks."; };
         signOut.Click += delegate
         {
-            if (MessageBox.Show("Sign out of Box? Games running in it will close.", "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+            if (MessageBox.Show("Sign out of Box? Programs running in it will close.", "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
             int result = Settings.SignOut();
             status.Text = result == 0 ? "Signing Box out." : result == 2 ? "Cancelled. Box is still running." : "Windows could not sign it out.";
         };
@@ -284,6 +293,8 @@ class Home
             var flower = (Border)window.FindName("Flower");
             flower.Background = new ImageBrush(Theme.Art()) { Stretch = Stretch.Uniform, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(885, 235, 960, 870) };
             flower.Visibility = Visibility.Visible;
+            var why = (TextBlock)window.FindName("Why");   // kept narrow, so the words stay off the petals
+            why.MaxWidth = 270; why.HorizontalAlignment = HorizontalAlignment.Left;
         }
         var update = (Button)window.FindName("Update");
         update.Click += delegate { Process.Start(new ProcessStartInfo(Extras.Releases) { UseShellExecute = true }); };
@@ -299,7 +310,7 @@ class Home
     void Elevate(string what, bool on, Action then)
     {
         busy = true; drawn = ""; Refresh();
-        status.Text = "Waiting for the administrator prompt. It can hide behind a full screen game.";
+        status.Text = "Waiting for the administrator prompt. It can hide behind a full screen window.";
         var exe = Process.GetCurrentProcess().MainModule.FileName;
         ThreadPool.QueueUserWorkItem(delegate
         {
@@ -316,7 +327,7 @@ class Home
                 if (ok && then != null) then();
                 if (ok && what == "smooth") said = "Done. Sign out of Box and start it again to see the change.";
                 if (ok && what == "password" && on) said = "Done. Now lock your PC (Win+L) and sign in once with your password.";
-                if (ok && what == "account" && on) said = "Account ready. Sign out of Box if it is running, then Start Box. Install Roblox inside it the first time.";
+                if (ok && what == "account" && on) said = "Account ready. Sign out of Box if it is running, then Start Box. Install and sign in to your programs inside it the first time.";
                 busy = false; drawn = ""; status.Text = said; Refresh();
             }));
         });
@@ -431,8 +442,8 @@ class Home
             return file.ShowDialog(window) == true ? file.FileName : null;
         };
         Choice("Open at start", separate ? "Works only while Box signs in as you." : "Opens when Box signs in.",
-            name.Length > 16 ? name.Substring(0, 15) + "\u2026" : name, !separate, new[] { "Nothing", "Roblox", "A program or shortcut..." },
-            new[] { Fixed(""), Fixed("roblox"), browse },
+            name.Length > 16 ? name.Substring(0, 15) + "\u2026" : name, !separate, new[] { "Nothing", "A program or shortcut...", "Roblox" },
+            new[] { Fixed(""), browse, Fixed("roblox") },
             delegate(string what) { Extras.Opens = what; drawn = ""; status.Text = "Saved. It applies the next time Box signs in."; Refresh(); });
         Row("Always on top", "Keeps the Box window above your other windows. The pin in its title bar does the same.",
             onTop, onTop ? "Turn off" : "Turn on", false, delegate { Extras.OnTop = !onTop; drawn = ""; Refresh(); });

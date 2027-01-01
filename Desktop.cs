@@ -486,7 +486,7 @@ static class Desktop
             // Ask only when the user closes the window, never while Windows is shutting down.
             if (!closing && e.CloseReason == CloseReason.UserClosing && Native.WTSGetChildSessionId(out id) && id != uint.MaxValue)
             {
-                int pressed = Choose(form, "Close Box", "Keep your games running in the background?", "Keep running", "Sign out", "Cancel");
+                int pressed = Choose(form, "Close Box", "Keep your programs running in the background?", "Keep running", "Sign out", "Cancel");
                 var answer = pressed == 0 ? DialogResult.No : pressed == 1 ? DialogResult.Yes : DialogResult.Cancel;
                 if (answer == DialogResult.Cancel) { e.Cancel = true; return; }
                 closing = true;
