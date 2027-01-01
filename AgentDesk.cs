@@ -1,0 +1,275 @@
+// What the helper inside Box can do beyond the mouse and keyboard: read the screen as named controls, wait for
+// things, manage windows, and (when you allow it) run commands and read or write files.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Automation;
+using System.Windows.Forms;
+using Message = System.Collections.Generic.Dictionary<string, object>;
+
+static class Desk
+{
+    delegate bool EachWindow(IntPtr window, IntPtr extra);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow each, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int most);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT rect);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, int flags);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, int flags, IntPtr extra);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int which, out int value, int size);
+
+    static string Title(IntPtr window) { var text = new StringBuilder(300); GetWindowText(window, text, text.Capacity); return text.ToString(); }
+
+    // ------------------------------------------------------------ windows
+    static List<IntPtr> Windows()
+    {
+        var found = new List<IntPtr>();
+        EnumWindows(delegate(IntPtr w, IntPtr extra)
+        {
+            int hidden;
+            if (IsWindowVisible(w) && Title(w) != "" && Title(w) != "Program Manager" && (DwmGetWindowAttribute(w, 14, out hidden, 4) != 0 || hidden == 0)) found.Add(w);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static Message List(double scale)
+    {
+        var lines = new StringBuilder("id | program | title | x,y,width,height in screenshot pixels\n");
+        var front = GetForegroundWindow();
+        foreach (var w in Windows())
+        {
+            int id; GetWindowThreadProcessId(w, out id);
+            string program = "?";
+            try { program = Process.GetProcessById(id).ProcessName; } catch (ArgumentException) { }
+            RECT r; GetWindowRect(w, out r);
+            lines.Append((long)w).Append(" | ").Append(program).Append(" | ").Append(Title(w)).Append(" | ")
+                .Append(IsIconic(w) ? "minimized" : (int)(r.Left * scale) + "," + (int)(r.Top * scale) + "," + (int)((r.Right - r.Left) * scale) + "," + (int)((r.Bottom - r.Top) * scale))
+                .Append(w == front ? " (in front)" : "").Append('\n');
+        }
+        return new Message { { "ok", true }, { "text", lines.ToString() } };
+    }
+
+    public static void Window(Message m, double scale)
+    {
+        var w = new IntPtr(long.Parse(Agent.Text(m, "id")));
+        if (!IsWindow(w)) throw new ArgumentException("no window has that id; use list_windows");
+        string what = Agent.Text(m, "do");
+        if (what == "focus")
+        {
+            if (IsIconic(w)) ShowWindow(w, 9);
+            keybd_event(0x12, 0, 0, IntPtr.Zero); keybd_event(0x12, 0, 2, IntPtr.Zero);   // lets a background program move the focus
+            SetForegroundWindow(w);
+        }
+        else if (what == "close") PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero);
+        else if (what == "minimize") ShowWindow(w, 6);
+        else if (what == "maximize") ShowWindow(w, 3);
+        else if (what == "restore") ShowWindow(w, 9);
+        else if (what == "move")
+            SetWindowPos(w, IntPtr.Zero, (int)(Agent.Number(m, "x") / scale), (int)(Agent.Number(m, "y") / scale),
+                (int)(Agent.Number(m, "width") / scale), (int)(Agent.Number(m, "height") / scale), 0x14);
+        else throw new ArgumentException("do must be focus, close, minimize, maximize, restore or move");
+    }
+
+    // ------------------------------------------------------------ the screen as controls
+    static readonly Dictionary<string, AutomationElement> refs = new Dictionary<string, AutomationElement>();
+
+    // UI Automation wants a thread of its own that does not own windows.
+    static T Apart<T>(Func<T> work)
+    {
+        T result = default(T); Exception failed = null;
+        var thread = new Thread(delegate() { try { result = work(); } catch (Exception e) { failed = e; } }) { IsBackground = true };
+        thread.Start(); thread.Join();
+        if (failed != null) throw new Exception(failed.Message);
+        return result;
+    }
+
+    static IntPtr Target(string window)
+    {
+        if (window == "taskbar") return FindWindow("Shell_TrayWnd", null);
+        if (window == "desktop") return FindWindow("Progman", null);
+        return window == "" ? GetForegroundWindow() : new IntPtr(long.Parse(window));
+    }
+
+    public static Message Read(string window, string find, double scale)
+    {
+        IntPtr handle = Target(window);
+        if (handle == IntPtr.Zero) throw new Exception("no window is in front; pass window (an id from list_windows, taskbar or desktop)");
+        return Apart(delegate
+        {
+            var keep = new CacheRequest { AutomationElementMode = AutomationElementMode.Full };
+            keep.Add(AutomationElement.NameProperty); keep.Add(AutomationElement.ControlTypeProperty); keep.Add(AutomationElement.BoundingRectangleProperty);
+            keep.Add(AutomationElement.IsPasswordProperty); keep.Add(AutomationElement.NativeWindowHandleProperty); keep.Add(AutomationElement.ClassNameProperty); keep.Add(AutomationElement.IsEnabledProperty); keep.Add(ValuePattern.ValueProperty);
+            AutomationElementCollection all;
+            using (keep.Activate())
+                all = AutomationElement.FromHandle(handle).FindAll(TreeScope.Descendants,
+                    new AndCondition(Automation.ControlViewCondition, new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
+            refs.Clear();
+            var lines = new StringBuilder("Window: " + Title(handle) + "\nref kind \"name\" [value] @ centre\n");
+            int count = 0;
+            foreach (AutomationElement e in all)
+            {
+                var box = e.Cached.BoundingRectangle;
+                if (box.IsEmpty || box.Width < 1 || box.Height < 1) continue;
+                string name = e.Cached.Name ?? "", value = "";
+                bool secret = IsSecret(e);   // never read passwords
+                object held = secret ? null : e.GetCachedPropertyValue(ValuePattern.ValueProperty, true);
+                if (secret) name = "password field";   // some programs report the typed text as the name
+                if (held is string) value = (string)held;
+                var kind = e.Cached.ControlType;   // empty fields are listed too, so they can be clicked
+                if (name == "" && value == "" && kind != ControlType.Edit && kind != ControlType.ComboBox && kind != ControlType.Document) continue;
+                if (find != "" && (name + " " + value).IndexOf(find, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                string id = "e" + (++count);
+                refs[id] = e;
+                lines.Append(id).Append(' ').Append(e.Cached.ControlType.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant())
+                    .Append(" \"").Append(Short(name)).Append('"').Append(value == "" || value == name ? "" : " [" + Short(value) + "]")
+                    .Append(e.Cached.IsEnabled ? "" : " (disabled)")
+                    .Append(" @ ").Append((int)((box.X + box.Width / 2) * scale)).Append(',').Append((int)((box.Y + box.Height / 2) * scale)).Append('\n');
+                if (count == 250) { lines.Append("(more not shown; pass find to narrow it)\n"); break; }
+            }
+            if (count == 0) lines.Append("Nothing readable here. Use screenshot.\n");
+            return new Message { { "ok", true }, { "text", lines.ToString() } };
+        });
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
+
+    // Older programs do not tell UI Automation that a box holds a password, so the box itself is asked too.
+    static bool IsSecret(AutomationElement e)
+    {
+        if (e.Cached.IsPassword) return true;
+        int window = e.Cached.NativeWindowHandle;
+        return window != 0 && (e.Cached.ClassName ?? "").IndexOf("edit", StringComparison.OrdinalIgnoreCase) >= 0
+            && SendMessage(new IntPtr(window), 0xD2, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero;
+    }
+
+    static string Short(string text) { text = text.Replace('\r', ' ').Replace('\n', ' '); return text.Length > 100 ? text.Substring(0, 100) + "..." : text; }
+
+    // Where a control from read_screen is now.
+    public static Point Centre(string id)
+    {
+        AutomationElement e;
+        if (!refs.TryGetValue(id, out e)) throw new ArgumentException("unknown ref; call read_screen again");
+        return Apart(delegate
+        {
+            var box = e.Current.BoundingRectangle;
+            if (box.IsEmpty || e.Current.IsOffscreen) throw new Exception("that control is not on screen any more; call read_screen again");
+            return new Point((int)(box.X + box.Width / 2), (int)(box.Y + box.Height / 2));
+        });
+    }
+
+    // ------------------------------------------------------------ waiting
+    static byte[] Glance()
+    {
+        var screen = Screen.PrimaryScreen.Bounds;
+        using (var full = new Bitmap(screen.Width, screen.Height))
+        using (var small = new Bitmap(96, 54))
+        {
+            using (var g = Graphics.FromImage(full)) g.CopyFromScreen(0, 0, 0, 0, screen.Size);
+            using (var g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.DrawImage(full, 0, 0, 96, 54); }
+            var seen = new byte[96 * 54];
+            for (int y = 0; y < 54; y++) for (int x = 0; x < 96; x++) seen[y * 96 + x] = small.GetPixel(x, y).G;
+            return seen;
+        }
+    }
+
+    // Until the picture stops changing, three seconds at most (videos and games never stop).
+    public static void Settle()
+    {
+        var clock = Stopwatch.StartNew();
+        Thread.Sleep(300);
+        var last = Glance();
+        while (clock.ElapsedMilliseconds < 3000)
+        {
+            Thread.Sleep(200);
+            var now = Glance(); int changed = 0;
+            for (int i = 0; i < now.Length; i++) if (Math.Abs(now[i] - last[i]) > 12) changed++;
+            if (changed < 3) return;
+            last = now;
+        }
+    }
+
+    public static void WaitFor(string title, string text, int seconds)
+    {
+        if (title == "" && text == "") { Thread.Sleep(seconds * 1000); return; }
+        var clock = Stopwatch.StartNew();
+        do
+        {
+            if (text == "")
+            {
+                foreach (var w in Windows()) if (Title(w).IndexOf(title, StringComparison.OrdinalIgnoreCase) >= 0) return;
+            }
+            else
+            {
+                foreach (var w in Windows())
+                {
+                    if (Title(w).IndexOf(title, StringComparison.OrdinalIgnoreCase) < 0 || (title == "" && w != GetForegroundWindow())) continue;
+                    try { if (((string)Read(((long)w).ToString(), text, 1)["text"]).Contains("\ne1 ")) return; }
+                    catch (Exception) { }   // the window changed while it was being read
+                }
+            }
+            Thread.Sleep(500);
+        }
+        while (clock.Elapsed.TotalSeconds < seconds);
+        throw new Exception("it did not appear within " + seconds + " seconds");
+    }
+
+    // ------------------------------------------------------------ commands and files
+    public static Message Run(Message m, int seconds)
+    {
+        string command = Agent.Text(m, "command");
+        bool cmd = Agent.Text(m, "shell") == "cmd";
+        var start = new ProcessStartInfo(cmd ? "cmd.exe" : "powershell.exe", cmd ? "/d /s /c \"" + command + "\""
+            : "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(
+                "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; " + command)))
+        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+          WorkingDirectory = Agent.Text(m, "folder") != "" ? Agent.Text(m, "folder") : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
+        if (!cmd) { start.StandardOutputEncoding = Encoding.UTF8; start.StandardErrorEncoding = Encoding.UTF8; }
+        var said = new StringBuilder();
+        DataReceivedEventHandler take = delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) lock (said) if (said.Length < 200000) said.AppendLine(e.Data); };
+        using (var p = new Process { StartInfo = start })
+        {
+            p.OutputDataReceived += take; p.ErrorDataReceived += take;
+            p.Start(); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
+            bool ended = p.WaitForExit(seconds * 1000);
+            if (!ended)
+                using (var kill = Process.Start(new ProcessStartInfo("taskkill.exe", "/t /f /pid " + p.Id) { UseShellExecute = false, CreateNoWindow = true })) kill.WaitForExit(5000);
+            Thread.Sleep(200);   // the last lines; a program it left running may hold the pipes open, so do not wait for them to close
+            string text;
+            lock (said) text = said.ToString();
+            if (text.Length > 20000) text = text.Substring(0, 5000) + "\n...\n" + text.Substring(text.Length - 15000);
+            return new Message { { "ok", true }, { "text", (ended ? "exit code " + p.ExitCode : "stopped after " + seconds + " seconds") + "\n" + text } };
+        }
+    }
+
+    public static Message ReadFile(string path, int offset)
+    {
+        string text = File.ReadAllText(Environment.ExpandEnvironmentVariables(path));
+        offset = Math.Max(0, Math.Min(offset, text.Length));
+        int take = Math.Min(30000, text.Length - offset);
+        return new Message { { "ok", true }, { "text", text.Substring(offset, take)
+            + (offset + take < text.Length ? "\n(" + (text.Length - offset - take) + " more characters; pass offset " + (offset + take) + ")" : "") } };
+    }
+
+    public static void WriteFile(string path, string content, bool append)
+    {
+        path = Environment.ExpandEnvironmentVariables(path);
+        if (append) File.AppendAllText(path, content); else File.WriteAllText(path, content);
+    }
+}

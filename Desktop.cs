@@ -344,13 +344,16 @@ static class Desktop
         float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
         var mark = new Button { Dock = DockStyle.Right, Width = (int)(190 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9) };
         mark.FlatAppearance.BorderSize = 0;
-        mark.Click += delegate { host.Stopped = !host.Stopped; };
+        mark.Click += delegate { if (host.Paused) host.Paused = false; else host.Stopped = !host.Stopped; };
+        // Using Box yourself while an agent has acted in the last two minutes pauses it until you hand back.
+        new TakeOver(form, delegate { return mark.Parent != null && mark.Parent.Visible && mark.Parent.Dock == DockStyle.Top ? mark.Parent.Height : 0; },
+            delegate { if (!host.Stopped && DateTime.Now - host.LastUsed < TimeSpan.FromMinutes(2)) host.Paused = true; });
         var look = new System.Windows.Forms.Timer { Interval = 500 };
         look.Tick += delegate
         {
             bool busy = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
-            mark.Text = host.Stopped ? "Agent stopped - allow" : busy ? "Agent working - STOP" : host.HasHands ? "Agent ready - stop" : "Agent mode (not ready)";
-            mark.ForeColor = host.Stopped || busy ? (Theme.Now.Light ? Color.FromArgb(150, 80, 0) : Color.FromArgb(255, 176, 32)) : Theme.Gdi(Theme.Now.Dim);
+            mark.Text = host.Stopped ? "Agent stopped - allow" : host.Paused ? "You have it - hand back" : busy ? "Agent working - STOP" : host.HasHands ? "Agent ready - stop" : "Agent mode (not ready)";
+            mark.ForeColor = host.Stopped || host.Paused || busy ? (Theme.Now.Light ? Color.FromArgb(150, 80, 0) : Color.FromArgb(255, 176, 32)) : Theme.Gdi(Theme.Now.Dim);
         };
         look.Start();
         form.Disposed += delegate { look.Dispose(); };

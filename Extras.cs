@@ -47,6 +47,12 @@ static class Extras
         }
     }
 
+    // Commands and files for an agent: "" off, "account" only while Box signs in as another account, "own" yours too.
+    public static string AgentShell { get { return Get("AgentShell"); } set { Set("AgentShell", value); } }
+    public static bool ShellAllowed { get { return AgentShell == "own" || (AgentShell == "account" && Account.InUse); } }
+    public static bool AgentStart { get { return Get("AgentStart") == "1"; } set { Set("AgentStart", value ? "1" : ""); } }
+    public static bool AgentReplay { get { return Get("AgentReplay") != "0"; } set { Set("AgentReplay", value ? "" : "0"); } }   // on unless turned off
+
     // What to open when the second desktop signs in: "" for nothing, "roblox", or the path of a program or shortcut.
     public static string Opens
     {

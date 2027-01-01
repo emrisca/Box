@@ -41,8 +41,8 @@ static class Agent
     }
 
     public static Message Error(string text) { return new Message { { "error", text } }; }
-    static string Text(Message m, string key) { object v; return m.TryGetValue(key, out v) && v != null ? v.ToString() : ""; }
-    static int Number(Message m, string key)
+    public static string Text(Message m, string key) { object v; return m.TryGetValue(key, out v) && v != null ? v.ToString() : ""; }
+    public static int Number(Message m, string key)
     {
         object v;
         if (!m.TryGetValue(key, out v) || v == null) throw new ArgumentException("\"" + key + "\" is needed");
@@ -99,21 +99,47 @@ static class Agent
 
     static double Scale() { return Math.Min(1.0, (double)Widest / Screen.PrimaryScreen.Bounds.Width); }
 
+    // Seconds an action may take, from the request, within limits. The host waits a little longer than this.
+    public static int Seconds(Message m)
+    {
+        bool run = Text(m, "action") == "run";
+        int asked = Text(m, "seconds") == "" ? (run ? 60 : 20) : Number(m, "seconds");
+        return Math.Max(1, Math.Min(asked, run ? 120 : 60));
+    }
+
     static void Point(Message m, string x, string y)
     {
+        if (x == "x" && Text(m, "ref") != "") { var at = Desk.Centre(Text(m, "ref")); SetCursorPos(at.X, at.Y); return; }
         var screen = Screen.PrimaryScreen.Bounds;
         int px = (int)Math.Round(Number(m, x) / Scale()), py = (int)Math.Round(Number(m, y) / Scale());
         if (px < 0 || py < 0 || px >= screen.Width || py >= screen.Height) throw new ArgumentException("that position is outside the screen");
         SetCursorPos(px, py);
     }
 
+    // Actions that change something answer with the screen once it has settled, unless screenshot is false.
     static Message Do(Message m)
+    {
+        string action = Text(m, "action");
+        var answer = Act(m);
+        if (answer.ContainsKey("error") || Text(m, "screenshot") == "False" || " click drag scroll type key open window ".IndexOf(" " + action + " ") < 0) return answer;
+        Desk.Settle();
+        return Screenshot();
+    }
+
+    static Message Act(Message m)
     {
         var done = new Message { { "ok", true } };
         string action = Text(m, "action");
         switch (action)
         {
             case "screenshot": return Screenshot();
+            case "read_screen": return Desk.Read(Text(m, "window"), Text(m, "find"), Scale());
+            case "list_windows": return Desk.List(Scale());
+            case "window": Desk.Window(m, Scale()); return done;
+            case "wait_for": Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m)); return Screenshot();
+            case "run": return Desk.Run(m, Seconds(m));
+            case "read_file": return Desk.ReadFile(Text(m, "path"), Text(m, "offset") == "" ? 0 : Number(m, "offset"));
+            case "write_file": Desk.WriteFile(Text(m, "path"), Text(m, "content"), Text(m, "append") == "True"); return done;
             case "click":
                 Point(m, "x", "y");
                 string button = Text(m, "button");
@@ -236,7 +262,7 @@ static class Agent
             if (method == "initialize")
                 reply["result"] = new Message { { "protocolVersion", details == null || Text(details, "protocolVersion") == "" ? "2025-06-18" : Text(details, "protocolVersion") },
                     { "capabilities", new Message { { "tools", new Message() } } }, { "serverInfo", new Message { { "name", "box" }, { "version", "1" } } },
-                    { "instructions", "Box is a second Windows desktop with its own mouse and keyboard. Take a screenshot first; positions are pixels in that picture." } };
+                    { "instructions", "Box is a second Windows desktop with its own mouse and keyboard. Prefer read_screen and click by ref; use screenshot when controls are not readable. Positions are pixels in the screenshot. If Box is not available, try start_box. If the user takes over or stops you, wait and do not work around it." } };
             else if (method == "ping") reply["result"] = new Message();
             else if (method == "tools/list") reply["result"] = new Message { { "tools", Tools() } };
             else if (method == "tools/call" && details != null) reply["result"] = Call(Text(details, "name"), details.ContainsKey("arguments") ? details["arguments"] as Message : null);
@@ -247,15 +273,24 @@ static class Agent
 
     static object[] Tools()
     {
+        const string After = " Answers with the screen once it settles; screenshot: false skips that.";
         return new object[]
         {
             Tool("screenshot", "See the Box desktop. Positions for the other tools are pixels in this picture.", ""),
-            Tool("click", "Click on the Box desktop. button: left (default), right or middle. double: true for a double click.", "x:integer y:integer button?:string double?:boolean"),
-            Tool("drag", "Drag with the left button from x,y to to_x,to_y.", "x:integer y:integer to_x:integer to_y:integer"),
-            Tool("scroll", "Turn the mouse wheel at x,y. amount in notches, positive is up.", "x:integer y:integer amount:integer"),
-            Tool("type", "Type text into whatever has focus in Box.", "text:string"),
-            Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r.", "keys:string"),
-            Tool("open", "Open a program, file, folder or web address in Box.", "target:string arguments?:string"),
+            Tool("read_screen", "List the controls in the front window by name, each with a ref for click. window: an id from list_windows, taskbar or desktop. find: only controls containing this text.", "window?:string find?:string"),
+            Tool("click", "Click a control (ref from read_screen) or a position (x and y). button: left (default), right or middle. double: true for a double click." + After, "ref?:string x?:integer y?:integer button?:string double?:boolean screenshot?:boolean"),
+            Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer screenshot?:boolean"),
+            Tool("scroll", "Turn the mouse wheel at x,y. amount in notches, positive is up." + After, "x:integer y:integer amount:integer screenshot?:boolean"),
+            Tool("type", "Type text into whatever has focus in Box." + After, "text:string screenshot?:boolean"),
+            Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r." + After, "keys:string screenshot?:boolean"),
+            Tool("open", "Open a program, file, folder or web address in Box." + After, "target:string arguments?:string screenshot?:boolean"),
+            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). With neither, just wait. Up to 60 seconds.", "window?:string text?:string seconds?:integer"),
+            Tool("list_windows", "List the open windows with their ids and positions.", ""),
+            Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore or move (with x, y, width, height)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
+            Tool("run", "Run a PowerShell command (or shell: cmd) in Box and get its output. Up to 120 seconds. Needs 'Commands and files' turned on by the user.", "command:string shell?:string folder?:string seconds?:integer"),
+            Tool("read_file", "Read a text file, 30000 characters at a time. Needs 'Commands and files'.", "path:string offset?:integer"),
+            Tool("write_file", "Write a text file; append: true adds to it. Needs 'Commands and files'.", "path:string content:string append?:boolean"),
+            Tool("start_box", "Start Box and sign in when it is not running. Only if the user allowed it.", ""),
         };
     }
 
@@ -273,29 +308,53 @@ static class Agent
             { "inputSchema", new Message { { "type", "object" }, { "properties", properties }, { "required", required } } } };
     }
 
-    static Message Call(string name, Message arguments)
+    // One request to the Box window.
+    static Message Ask(Message request)
     {
-        var request = arguments == null ? new Message() : new Message(arguments);
-        request["action"] = name;
-        Message answer;
         try
         {
             using (var pipe = new NamedPipeClientStream(".", Control, PipeDirection.InOut, PipeOptions.None, TokenImpersonationLevel.Identification))
             {
                 pipe.Connect(3000);
                 Send(pipe, request);
-                answer = Receive(new StreamReader(pipe, Utf8)) ?? Error("Box closed the connection");
+                return Receive(new StreamReader(pipe, Utf8)) ?? Error("Box closed the connection");
             }
         }
-        catch (TimeoutException) { answer = Error("Box is not available. Ask the user to turn on Agent mode in Box and click Start Box."); }
-        catch (Exception e) { answer = Error(e.Message); }
+        catch (TimeoutException) { return Error("Box is not available. Call start_box, or ask the user to turn on Agent mode and click Start Box."); }
+        catch (Exception e) { return Error(e.Message); }
+    }
+
+    static Message StartBox()
+    {
+        if (!Extras.AgentMode) return Error("Agent mode is off. Ask the user to turn it on in Box.");
+        var look = new Message { { "action", "screenshot" } };
+        var answer = Ask(look);
+        if (!answer.ContainsKey("error")) return answer;
+        if (!Extras.AgentStart) return Error("The user has not allowed agents to start Box. Ask them to click Start Box.");
+        using (Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "open") { UseShellExecute = true })) { }
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 100; Thread.Sleep(3000))
+        {
+            answer = Ask(look);
+            if (!answer.ContainsKey("error") || answer["error"].ToString().StartsWith("The user")) return answer;
+        }
+        return Error("Box did not become ready. It may be waiting for the user to sign in. " + answer["error"]);
+    }
+
+    static Message Call(string name, Message arguments)
+    {
+        var request = arguments == null ? new Message() : new Message(arguments);
+        request["action"] = name;
+        var answer = name == "start_box" ? StartBox() : Ask(request);
         var content = new List<object>();
+        Func<string, Message> words = delegate(string text) { return new Message { { "type", "text" }, { "text", text } }; };
+        if (answer.ContainsKey("error")) content.Add(words(answer["error"].ToString()));
+        if (answer.ContainsKey("text")) content.Add(words(answer["text"].ToString()));
         if (answer.ContainsKey("png"))
         {
             content.Add(new Message { { "type", "image" }, { "data", answer["png"] }, { "mimeType", "image/png" } });
-            content.Add(new Message { { "type", "text" }, { "text", "Screen is " + answer["width"] + "x" + answer["height"] } });
+            content.Add(words("Screen is " + answer["width"] + "x" + answer["height"]));
         }
-        else content.Add(new Message { { "type", "text" }, { "text", answer.ContainsKey("error") ? answer["error"].ToString() : "Done" } });
+        if (content.Count == 0) content.Add(words("Done"));
         return new Message { { "content", content }, { "isError", answer.ContainsKey("error") } };
     }
 }
@@ -304,6 +363,7 @@ static class Agent
 class AgentHost
 {
     public volatile bool Stopped;         // the user pressed Stop
+    public volatile bool Paused;          // the user is using Box; until they hand it back
     public DateTime LastUsed;
     public event Action Asked;            // a request arrived
     NamedPipeServerStream hands;
@@ -371,9 +431,17 @@ class AgentHost
     {
         // What was typed is not logged, because it may be a password.
         var words = new StringBuilder();
+        string action = Agent.Text(request, "action");
         foreach (var pair in request)
-            words.Append(pair.Key == "text" ? "text=(" + ("" + pair.Value).Length + " characters) " : pair.Key + "=" + pair.Value + " ");
+            words.Append(pair.Key == "content" || (pair.Key == "text" && action == "type")
+                ? pair.Key + "=(" + ("" + pair.Value).Length + " characters) " : pair.Key + "=" + pair.Value + " ");
         if (Stopped) { Write("refused while stopped: " + words); return Agent.Error("The user stopped the agent in Box."); }
+        if (Paused) { Write("refused while you have control: " + words); return Agent.Error("The user took over Box. Wait; they will hand it back."); }
+        if ((action == "run" || action == "read_file" || action == "write_file") && !Extras.ShellAllowed)
+        {
+            Write("refused, commands and files are off: " + words);
+            return Agent.Error("Commands and files are off. Only the user can turn them on, in Box's Agent tab.");
+        }
         Write(words.ToString());
         LastUsed = DateTime.Now;
         if (Asked != null) Asked();
@@ -384,12 +452,33 @@ class AgentHost
             {
                 Agent.Send(hands, request);
                 var wait = answers.ReadLineAsync();
-                if (!wait.Wait(15000)) throw new IOException("the helper inside Box did not answer");
+                int patience = action == "run" || action == "wait_for" ? (Agent.Seconds(request) + 20) * 1000 : 45000;
+                if (!wait.Wait(patience)) throw new IOException("the helper inside Box did not answer");
                 if (wait.Result == null) throw new IOException("the helper inside Box closed");
-                return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Message>(wait.Result);
+                var answer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Message>(wait.Result);
+                LastUsed = DateTime.Now;
+                if (answer.ContainsKey("png") && Extras.AgentReplay) Keep(action, answer["png"].ToString());
+                return answer;
             }
             catch (Exception e) { hands.Dispose(); hands = null; return Agent.Error(e.Message); }
         }
+    }
+
+    // The replay log: what the agent saw after each step, the newest 500, next to agent.log.
+    void Keep(string action, string png)
+    {
+        try
+        {
+            string folder = Path.Combine(Path.GetDirectoryName(log), "agent-replay");
+            Directory.CreateDirectory(folder);
+            string name = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + "-" + action + ".png";
+            File.WriteAllBytes(Path.Combine(folder, name), Convert.FromBase64String(png));
+            Write("  picture: agent-replay\\" + name);
+            var kept = Directory.GetFiles(folder, "*.png");
+            Array.Sort(kept);
+            for (int i = 0; i < kept.Length - 500; i++) File.Delete(kept[i]);
+        }
+        catch (Exception e) { Write("  picture not saved: " + e.Message); }
     }
 
     void Write(string line)

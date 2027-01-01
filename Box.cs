@@ -279,7 +279,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
+                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
             });
         };
 
@@ -366,7 +366,7 @@ class Home
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
         bool agent = Extras.AgentMode, others = Account.ForOthers;
-        string now = "" + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
+        string now = "" + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -469,6 +469,19 @@ class Home
         if (chosen != null || others)
             Row("Helpers for other accounts", "Copies Box where " + (chosen ?? "other accounts") + " can run it. Needed for sound and Agent mode.", others,
                 others ? "Remove" : "Set up", true, delegate { Elevate("share", !others, null); });
+        bool shell = Extras.ShellAllowed;
+        Row("Commands and files", chosen == null ? "Lets an agent run commands and read or write your files directly."
+                : "Lets an agent run commands and read or write " + chosen + "'s files directly.", shell, shell ? "Turn off" : "Turn on", false, delegate
+        {
+            if (!shell && chosen == null && MessageBox.Show("Box signs in as you, so an agent could run any command and read or change any of your files, including saved sign-ins, without you seeing it.\n\nA separate account is safer. Turn this on for your own account anyway?",
+                    "Box", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+            Extras.AgentShell = shell ? "" : chosen == null ? "own" : "account"; drawn = ""; Refresh();
+        });
+        bool start = Extras.AgentStart, replay = Extras.AgentReplay;
+        Row("Let agents start Box", "An agent may open Box and sign in with your saved password while you are away.", start, start ? "Turn off" : "Turn on", false,
+            delegate { Extras.AgentStart = !start; drawn = ""; Refresh(); });
+        Row("Replay pictures", "Saves what the agent saw after each step, in agent-replay next to Box. It can include private things on screen.", replay,
+            replay ? "Turn off" : "Turn on", false, delegate { Extras.AgentReplay = !replay; drawn = ""; Refresh(); });
         Row("Connect an agent", "Copies the MCP settings to paste into Hermes, Claude Code or another agent.", null, "Copy", false, delegate
         {
             string exe = Process.GetCurrentProcess().MainModule.FileName.Replace("\\", "\\\\");

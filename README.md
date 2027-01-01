@@ -31,6 +31,14 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 2. Click **Copy** under **Connect an agent** and paste it into your agent's MCP settings.
 3. Sign out of Box if it is running, then **Start Box**.
 
+An agent can read the screen as named buttons and fields (not every app exposes them), click and type, wait for things to appear and manage windows. Three more switches on the Agent tab:
+
+- **Commands and files** (off): run commands and read or write files directly. Under your own account it asks first. Turning it off does not stop an agent from typing into a terminal it can see.
+- **Let agents start Box** (off): an agent may open Box and sign in with your saved password.
+- **Replay pictures** (on): saves what the agent saw after each step in `agent-replay`, the newest 500.
+
+If you click or type in Box while an agent is working, it is paused until you click **You have it - hand back** in the title bar.
+
 The title bar says when an agent is working; click it to stop the agent, and again to allow it. Minimizing moves Box off screen, because Windows stops drawing a minimized one. Click its taskbar button to bring it back. Every action goes into `agent.log` next to Box.exe (what is typed is left out).
 
 Agent mode is not a sandbox. Under your account the agent can reach your files and saved sign-ins, and any program running as you can use Box while it is on. With another account you need **Helpers for other accounts** once (admin). It always shares your PC and network.
