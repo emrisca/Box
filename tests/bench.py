@@ -6,7 +6,7 @@ Drives `Box.exe mcp` the way an agent does, against tests/Target.cs running insi
 against what the window itself recorded, and reports time, tool calls and an estimate of the tokens the agent
 had to read (text characters / 4, pictures width * height / 750).
 """
-import base64, json, os, re, struct, subprocess, sys, time
+import base64, json, os, re, struct, subprocess, sys, time, winreg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -25,7 +25,15 @@ def dev():
     """The working copy of the sources, with its own pipe names, beside the installed Box: its helper runs inside
     Box (started by the installed one), so changes to it are tested without signing Box out."""
     global EXE
-    folder = os.path.join(HERE, "dev")
+    # Another account cannot read this folder, so its test copy goes where everyone can.
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Box") as key:
+            account = winreg.QueryValueEx(key, "SignInAs")[0]
+    except OSError:
+        account = ""
+    # Another account's helper cannot be ended from here, so each build gets its own folder and pipe names.
+    tag = str(int(time.time()) % 100000) if account else ""
+    folder = os.path.join(os.environ["PUBLIC"], "Documents", "Box Drop", "dev" + tag) if account else os.path.join(HERE, "dev")
     os.makedirs(folder, exist_ok=True)
     for image in ("boxdev.exe", "boxdevhost.exe"):
         subprocess.run(["taskkill", "/F", "/IM", image], capture_output=True)
@@ -34,7 +42,7 @@ def dev():
     for name in sorted(os.listdir(ROOT)):
         if name.endswith(".cs"):
             with open(os.path.join(ROOT, name), encoding="utf-8-sig") as f:
-                code = f.read().replace('"Box.agent.', '"Box.dev.').replace("Local\\\\Box.agent", "Local\\\\Box.devagent")
+                code = f.read().replace('"Box.agent.', '"Box.dev%s.' % tag).replace("Local\\\\Box.agent", "Local\\\\Box.devagent" + tag)
             with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
                 f.write(code)
             sources.append(os.path.join(folder, name))
@@ -48,7 +56,7 @@ def dev():
     subprocess.run(flags + ["/target:winexe", "/main:Home", "/out:" + box] + sources, check=True)
     subprocess.run(flags + ["/target:winexe", "/main:DevHost", "/out:" + host] + sources + [os.path.join(HERE, "DevHost.cs")], check=True)
     real = Agent()
-    subprocess.Popen([host], creationflags=0x00000008)   # detached
+    subprocess.Popen([host] + ([account] if account else []), creationflags=0x00000008)   # detached
     real("open", target=box, arguments="agent")
     EXE = box
     mine = Agent()
@@ -141,6 +149,8 @@ def fill_form(a):
         {"action": "click", "ref": a.ref(s, "edit", "Name")}, {"action": "type", "text": "Ada Lovelace"},
         {"action": "click", "ref": a.ref(s, "checkbox", "I agree")}, {"action": "click", "ref": a.ref(s, "radiobutton", "Large")},
         {"action": "click", "ref": a.ref(s, "button", "Save")}])
+    now = a("read_screen")
+    assert re.search(r'checkbox "I agree".*\(on\)', now) and re.search(r'radiobutton "Large".*\(selected\)', now), "switch states are not shown"
     expect("name", "Ada Lovelace"); expect("agree", "True"); expect("size", "Large"); expect("saves", "1")
 
 

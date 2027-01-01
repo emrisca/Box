@@ -130,7 +130,8 @@ static partial class Desk
     {
         if (window == "taskbar") return FindWindow("Shell_TrayWnd", null);
         if (window == "desktop") return FindWindow("Progman", null);
-        return window == "" ? GetForegroundWindow() : new IntPtr(long.Parse(window));
+        if (window == "") return GetForegroundWindow();
+        return Find(window);   // an id from list_windows, or part of a title
     }
 
     // keepRefs: false only looks, so that refs from an earlier read_screen stay good.
@@ -143,6 +144,7 @@ static partial class Desk
             var keep = new CacheRequest { AutomationElementMode = AutomationElementMode.Full };
             keep.Add(AutomationElement.NameProperty); keep.Add(AutomationElement.ControlTypeProperty); keep.Add(AutomationElement.BoundingRectangleProperty);
             keep.Add(AutomationElement.IsPasswordProperty); keep.Add(AutomationElement.NativeWindowHandleProperty); keep.Add(AutomationElement.ClassNameProperty); keep.Add(AutomationElement.IsEnabledProperty); keep.Add(ValuePattern.ValueProperty);
+            keep.Add(TogglePattern.ToggleStateProperty); keep.Add(SelectionItemPattern.IsSelectedProperty);
             AutomationElementCollection all;
             using (keep.Activate())
                 all = AutomationElement.FromHandle(handle).FindAll(TreeScope.Descendants,
@@ -173,6 +175,7 @@ static partial class Desk
                 catch (ElementNotAvailableException) { continue; }
                 lines.Append(id).Append(' ').Append(e.Cached.ControlType.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant())
                     .Append(" \"").Append(Short(name)).Append('"').Append(value == "" || value == name ? "" : " [" + Short(value) + "]")
+                    .Append(Switched(e))
                     .Append(e.Cached.IsEnabled ? "" : " (disabled)")
                     .Append(" @ ").Append((int)((box.X + box.Width / 2) * scale)).Append(',').Append((int)((box.Y + box.Height / 2) * scale)).Append('\n');
                 if (count == 250) { lines.Append("(more not shown; pass find to narrow it)\n"); break; }
@@ -180,6 +183,15 @@ static partial class Desk
             if (count == 0) lines.Append("Nothing readable here. Use screenshot.\n");
             return new Message { { "ok", true }, { "text", lines.ToString() } };
         });
+    }
+
+    // Whether a switch or checkbox is on, or a choice is selected.
+    static string Switched(AutomationElement e)
+    {
+        object on = e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true);
+        if (on is ToggleState) return (ToggleState)on == ToggleState.On ? " (on)" : (ToggleState)on == ToggleState.Off ? " (off)" : " (mixed)";
+        object picked = e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true);
+        return picked is bool && (bool)picked ? " (selected)" : "";
     }
 
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr w, IntPtr l);
