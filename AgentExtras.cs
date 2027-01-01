@@ -69,6 +69,14 @@ static class Risk
 
     static readonly Regex Messaging = new Regex(@"\b(message|reply|comment|compose|chat|tweet|post|what's happening)\b", RegexOptions.IgnoreCase);
 
+    // Programs and scripts that run whatever they are given: "open" must not be a way round the Commands switch.
+    public static bool Shell(string target)
+    {
+        var name = (target ?? "").Trim().Trim('"').TrimEnd('.', ' ').Replace('/', '\\');
+        name = name.Substring(name.LastIndexOf('\\') + 1);
+        return Regex.IsMatch(name, @"^(cmd|powershell|pwsh|wt|wsl|bash|wscript|cscript|mshta|conhost|rundll32|regsvr32)(\.exe)?$|\.(bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta)$", RegexOptions.IgnoreCase);
+    }
+
     // A box whose Enter sends what is in it, going by its name.
     public static bool MessageBox(string described)
     {

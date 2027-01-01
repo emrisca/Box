@@ -257,19 +257,22 @@ static partial class Desk
     }
 
     // Until the picture stops changing, three seconds at most (videos and games never stop).
-    public static void Settle()
+    public static void Settle() { Settle(2, 2500); }
+
+    // Until this many looks in a row show no change, or the time is up.
+    public static void Settle(int needed, int milliseconds)
     {
         var clock = Stopwatch.StartNew();
         Thread.Sleep(50);
         var last = Glance();
         int quiet = 0;
-        while (clock.ElapsedMilliseconds < 2500)
+        while (clock.ElapsedMilliseconds < milliseconds)
         {
             Thread.Sleep(50);
             var now = Glance(); int changed = 0;
             for (int i = 0; i < now.Length; i++) if (Math.Abs(now[i] - last[i]) > 12) changed++;
             quiet = changed < 3 ? quiet + 1 : 0;
-            if (quiet == 2) return;
+            if (quiet >= needed) return;
             last = now;
         }
     }

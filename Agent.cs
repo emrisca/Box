@@ -201,8 +201,10 @@ static class Agent
             case "window": Desk.Window(m, Scale()); return done;
             case "arrange": return Desk.Arrange(m, Scale());
             case "wait_for":
-                Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m));
-                Desk.Settle();   // a window shows up before it is ready to be typed into
+                if (Text(m, "loaded") != "True" || Text(m, "window") + Text(m, "text") != "") Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m));
+                // loaded: a page counts as loaded when the screen has held still for about a second.
+                if (Text(m, "loaded") == "True") Desk.Settle(12, Seconds(m) * 1000);
+                else Desk.Settle();   // a window shows up before it is ready to be typed into
                 if (Text(m, "screenshot") == "True") return Screenshot(m);
                 return new Message { { "ok", true }, { "text", Text(m, "window") + Text(m, "text") == "" ? "Waited." : "It is there. In front: " + Desk.FrontTitle() } };
             case "run": return Desk.Run(m, Seconds(m));
@@ -361,7 +363,7 @@ static class Agent
         {
             Tool("screenshot", "See the Box desktop (about 1200 tokens). small: half size. changed: only what changed since the last picture. x,y,width,height: just that part. Positions for the other tools are pixels of the full picture.", "small?:boolean changed?:boolean x?:integer y?:integer width?:integer height?:integer"),
             Tool("read_screen", "List the controls in the front window by name, each with a ref for click. Cheaper than a screenshot. window: an id from list_windows, taskbar or desktop. find: only controls containing this text.", "window?:string find?:string"),
-            Tool("read_text", "The whole text of the page or document in a window, including what is scrolled out of sight: use it to read web pages. find: only lines containing this. links: true lists the links with their addresses instead. offset continues a long page.", "window?:string find?:string links?:boolean offset?:integer"),
+            Tool("read_text", "The whole text of the page or document in a window, including what is scrolled out of sight: use it to read web pages. find: only lines containing this; separate several with |. links: true lists the links with their addresses instead. offset continues a long page.", "window?:string find?:string links?:boolean offset?:integer"),
             Tool("write_result", "Save a text file for the user (.txt, .md, .csv or .json) in the drop box's out folder. Needs no permission. append: true adds to it.", "name:string text:string append?:boolean"),
             Tool("done", "Call once when the task you were given is finished: the user hears a chime and sees your message. failed: true if you could not finish it.", "message?:string failed?:boolean"),
             Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange or wait_for) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
@@ -371,7 +373,7 @@ static class Agent
             Tool("type", "Type text into whatever has focus in Box." + After, "text:string note?:string screenshot?:boolean"),
             Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r." + After, "keys:string note?:string screenshot?:boolean"),
             Tool("open", "Open a program, file, folder or web address in Box." + After, "target:string arguments?:string note?:string screenshot?:boolean"),
-            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). Prefer this to guessing a number of seconds: it returns as soon as the thing is there. Up to 60 seconds.", "window?:string text?:string seconds?:integer screenshot?:boolean"),
+            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. Up to 60 seconds.", "loaded?:boolean window?:string text?:string seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore or move (with x, y, width, height)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
             Tool("arrange", "Tile windows: the pointer drags each into place. windows: ids or parts of titles, in order left to right, top to bottom. layout: grid (default; 4 windows make 2x2), columns or rows. note: shown beside the pointer.", "windows:strings layout?:string note?:string screenshot?:boolean"),
@@ -596,6 +598,8 @@ class AgentHost
         }
         if (Stopped) { Write("refused while stopped: " + words); return Agent.Error("The user stopped the agent in Box."); }
         if (Paused) { Write("refused while you have control: " + words); return Agent.Error("The user took over Box. Wait; they will hand it back."); }
+        if (action == "open" && !Extras.ShellAllowed && Risk.Shell(Agent.Text(request, "target")))
+            return Agent.Error("Opening a command shell or script needs Commands and files, which the user has not turned on.");
         if ((action == "run" || action == "read_file" || action == "write_file") && !Extras.ShellAllowed)
         {
             Write("refused, commands and files are off: " + words);

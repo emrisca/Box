@@ -76,9 +76,10 @@ static partial class Desk
         var lines = text.Replace("\r\n", "\n").Split('\n', '\r');
         var said = new StringBuilder();
         int shown = -1;
+        var wanted = find.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
         for (int i = 0; i < lines.Length; i++)
         {
-            if (lines[i].IndexOf(find, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            if (!Array.Exists(wanted, w => lines[i].IndexOf(w.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)) continue;
             for (int k = Math.Max(shown + 1, i - 2); k <= Math.Min(lines.Length - 1, i + 2); k++)
             {
                 if (k > shown + 1 && shown >= 0) said.Append("...\n");
