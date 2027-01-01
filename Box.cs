@@ -221,7 +221,7 @@ class Home
       <Button x:Name='AgentTab' Content='Agent' FontWeight='SemiBold'/>
     </StackPanel>
     <ScrollViewer x:Name='Scroll' VerticalScrollBarVisibility='Auto'><StackPanel x:Name='Rows' Margin='0,0,6,0'/></ScrollViewer>
-    <Border BorderBrush='#262626' BorderThickness='0,1,0,0' Padding='0,16,0,0'>
+    <Border x:Name='Tips' BorderBrush='#262626' BorderThickness='0,1,0,0' Padding='0,16,0,0'>
       <StackPanel>
         <TextBlock Text='While you use it' FontSize='16' FontWeight='SemiBold' Margin='0,0,0,6'/>
         <TextBlock TextWrapping='Wrap' Foreground='#9A9A9A' LineHeight='22'>
@@ -258,7 +258,6 @@ class Home
     Home()
     {
         status = (TextBlock)window.FindName("Status"); rows = (StackPanel)window.FindName("Rows");
-        ((ScrollViewer)window.FindName("Scroll")).MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 660);   // long tabs scroll
         window.AllowDrop = true;
         window.Drop += delegate(object s, DragEventArgs e)
         {
@@ -294,6 +293,9 @@ class Home
         Action<int> tab = delegate(int chosen)
         {
             page = chosen; drawn = "";
+            ((Border)window.FindName("Tips")).Visibility = chosen == 0 ? Visibility.Visible : Visibility.Collapsed;
+            // Without the tips the settings have more room.
+            ((ScrollViewer)window.FindName("Scroll")).MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - (chosen == 0 ? 660 : 430));
             for (int i = 0; i < tabs.Length; i++)
                 if (i == chosen) tabs[i].BorderBrush = Theme.Brush(Theme.Now.Accent); else tabs[i].ClearValue(Control.BorderBrushProperty);
             Refresh();
@@ -457,6 +459,8 @@ class Home
     void AgentPage(bool agent, bool others)
     {
         string chosen = Account.Chosen;
+        bool start = Extras.AgentStart, replay = Extras.AgentReplay, ask = Extras.AskFirst, mini = Extras.MiniView;
+        Section("Connection");
         Row("Agent mode", "Lets an AI agent see and use the Box desktop while you use your own. Applies when Box next opens.", agent, agent ? "Turn off" : "Turn on", false,
             delegate
             {
@@ -476,6 +480,15 @@ class Home
         if (chosen != null || others)
             Row("Helpers for other accounts", "Copies Box where " + (chosen ?? "other accounts") + " can run it. Needed for sound and Agent mode.", others,
                 others ? "Remove" : "Set up", true, delegate { Elevate("share", !others, null); });
+        Row("Connect an agent", "Copies the MCP settings to paste into Hermes, Claude Code or another agent.", null, "Copy", false, delegate
+        {
+            string exe = Process.GetCurrentProcess().MainModule.FileName.Replace("\\", "\\\\");
+            Clipboard.SetText("{\"mcpServers\": {\"box\": {\"command\": \"" + exe + "\", \"args\": [\"mcp\"]}}}");
+            status.Text = "Copied.";
+        });
+        Section("Permissions");
+        Row("Ask before risky steps", "Asks you before an agent deletes, sends, buys, installs and the like. It can miss some.", ask, ask ? "Turn off" : "Turn on", false,
+            delegate { Extras.AskFirst = !ask; drawn = ""; Refresh(); });
         bool shell = Extras.ShellAllowed;
         Row("Commands and files", chosen == null ? "Lets an agent run commands and read or write your files directly."
                 : "Lets an agent run commands and read or write " + chosen + "'s files directly.", shell, shell ? "Turn off" : "Turn on", false, delegate
@@ -484,50 +497,47 @@ class Home
                     "Box", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
             Extras.AgentShell = shell ? "" : chosen == null ? "own" : "account"; drawn = ""; Refresh();
         });
-        bool start = Extras.AgentStart, replay = Extras.AgentReplay;
         Row("Let agents start Box", "An agent may open Box and sign in with your saved password while you are away.", start, start ? "Turn off" : "Turn on", false,
             delegate { Extras.AgentStart = !start; drawn = ""; Refresh(); });
-        Row("Replay pictures", "Saves what the agent saw after each step, in agent-replay next to Box. It can include private things on screen.", replay,
-            replay ? "Turn off" : "Turn on", false, delegate { Extras.AgentReplay = !replay; drawn = ""; Refresh(); });
-        bool ask = Extras.AskFirst, mini = Extras.MiniView;
-        Row("Ask before risky steps", "Asks you before an agent deletes, sends, buys, installs and the like. It can miss some.", ask, ask ? "Turn off" : "Turn on", false,
-            delegate { Extras.AskFirst = !ask; drawn = ""; Refresh(); });
-        Row("Live mini view", "A small picture of Box stays on top while Box is minimized.", mini, mini ? "Turn off" : "Turn on", false,
-            delegate { Extras.MiniView = !mini; drawn = ""; Refresh(); });
-        bool cursor = Extras.AgentCursor;
-        Row("Agent cursor", "Shows an orange cursor in Box with what the agent is about to do.", cursor, cursor ? "Turn off" : "Turn on", false,
-            delegate { Extras.AgentCursor = !cursor; drawn = ""; Refresh(); });
         bool resize = Extras.AgentResize;
         Row("Let agents resize Box", "An agent may change the size of your Box window to fit programs on its desktop.", resize, resize ? "Turn off" : "Turn on", false,
             delegate { Extras.AgentResize = !resize; drawn = ""; Refresh(); });
+        Section("Watching");
+        bool cursor = Extras.AgentCursor;
+        Row("Agent cursor", "Shows an orange cursor in Box with what the agent is about to do.", cursor, cursor ? "Turn off" : "Turn on", false,
+            delegate { Extras.AgentCursor = !cursor; drawn = ""; Refresh(); });
+        Row("Live mini view", "A small picture of Box stays on top while Box is minimized.", mini, mini ? "Turn off" : "Turn on", false,
+            delegate { Extras.MiniView = !mini; drawn = ""; Refresh(); });
+        Row("Replay pictures", "Saves what the agent saw after each step, in agent-replay next to Box. It can include private things on screen.", replay,
+            replay ? "Turn off" : "Turn on", false, delegate { Extras.AgentReplay = !replay; drawn = ""; Refresh(); });
         Row("Replay timeline", "Step through what the agent did.", null, "Open", false, delegate { Timeline.Show(window); });
-        Row("Drop box · add", "Give the agent files. You can also drop them on this window or the Box title bar.", null, "Add files...", false, delegate
+        Section("Drop box");
+        Row("Give the agent files", "Or drop them on this window or the Box title bar.", null, "Add files...", false, delegate
         {
             var pick = new OpenFileDialog { Multiselect = true };
             if (pick.ShowDialog(window) == true) status.Text = DropBox.Add(pick.FileNames) + " added to the drop box.";
         });
-        Row("Drop box · results", "What the agent hands back. Any account on this PC can read the drop box.", null, "Open", false, delegate
+        Row("Results from the agent", "What the agent hands back. Any account on this PC can read the drop box.", null, "Open", false, delegate
         {
             DropBox.Make(); Process.Start("explorer.exe", "\"" + DropBox.Out + "\"");
-        });
-        Row("Connect an agent", "Copies the MCP settings to paste into Hermes, Claude Code or another agent.", null, "Copy", false, delegate
-        {
-            string exe = Process.GetCurrentProcess().MainModule.FileName.Replace("\\", "\\\\");
-            Clipboard.SetText("{\"mcpServers\": {\"box\": {\"command\": \"" + exe + "\", \"args\": [\"mcp\"]}}}");
-            status.Text = "Copied.";
         });
     }
 
     void Options(string opens, bool onTop, string picture, bool updates, bool separate)
     {
+        Section("Looks");
         var themes = new string[Theme.All.Length]; var ids = new Func<string>[Theme.All.Length];
         for (int i = 0; i < themes.Length; i++) { themes[i] = Theme.All[i].Name; ids[i] = Fixed(Theme.All[i].Id); }
         Choice("Theme", "Colours for Box. An open Box window changes when you next open it.", Theme.Now.Name, true, themes, ids, Restyle);
+        Section("Box window");
         string[] sizes = { "Match window", "Up to 1440p", "Up to 1080p", "720p" }, limits = { "", "1440", "1080", "720" };
         int size = Math.Max(0, Array.IndexOf(limits, picture));
         Choice("Picture size", "Lower is smoother in a big window. Applies when you next open Box.", sizes[size], true, sizes,
             new[] { Fixed(limits[0]), Fixed(limits[1]), Fixed(limits[2]), Fixed(limits[3]) },
             delegate(string limit) { Extras.Picture = limit; drawn = ""; Refresh(); });
+        Row("Always on top", "Keeps the Box window above your other windows. The pin in its title bar does the same.",
+            onTop, onTop ? "Turn off" : "Turn on", false, delegate { Extras.OnTop = !onTop; drawn = ""; Refresh(); });
+        Section("When Box signs in");
         string name = opens == "" ? "Nothing" : opens == "roblox" ? "Roblox" : System.IO.Path.GetFileNameWithoutExtension(opens);
         Func<string> browse = delegate
         {
@@ -547,8 +557,7 @@ class Home
                 drawn = ""; status.Text = "Saved. It applies the next time Box signs in."; Refresh();
             });
         pick.IsEnabled = !separate && !busy;
-        Row("Always on top", "Keeps the Box window above your other windows. The pin in its title bar does the same.",
-            onTop, onTop ? "Turn off" : "Turn on", false, delegate { Extras.OnTop = !onTop; drawn = ""; Refresh(); });
+        Section("App");
         Row("Update notice", "Asks GitHub for the newest version when this screen opens. Nothing is downloaded.",
             updates, updates ? "Turn off" : "Turn on", false, delegate
             {
@@ -631,6 +640,13 @@ class Home
         bool saved = ask.ShowDialog() == true;
         secret.Clear();
         drawn = ""; status.Text = saved ? "Password saved. It is used the next time Box connects." : "Nothing was saved."; Refresh();
+    }
+
+    // A small heading over a group of related settings.
+    void Section(string name)
+    {
+        rows.Children.Add(new TextBlock { Text = name.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.Bold,
+            Foreground = Theme.Brush(Theme.Now.Accent), Margin = new Thickness(0, rows.Children.Count == 0 ? 2 : 18, 0, 6) });
     }
 
     Button Row(string title, string text, bool? on, string action, bool admin, Action click)

@@ -274,11 +274,10 @@ static class Desktop
     static void AddBar(BoxForm form, Control picture)
     {
         float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
-        int height = (int)(36 * scale);
+        int height = (int)(40 * scale);
         var tip = new ToolTip();
         var bar = new Panel { Dock = DockStyle.Top, Height = height, BackColor = Theme.Gdi(Theme.Now.Bar), ForeColor = Theme.Gdi(Theme.Now.Fore) };
-        var title = new Label { Dock = DockStyle.Fill, Text = form.Text, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0), ForeColor = Theme.Gdi(Theme.Now.Dim), Font = new Font("Segoe UI", 9) };
-        form.TextChanged += delegate { title.Text = form.Text; };
+        var title = new BarTitle(form, scale);
         Drag(form, title);
         var max = BarButton("\uE922", "Maximize", Theme.Gdi(Theme.Now.Hover), delegate { form.ToggleMaximize(); });
         form.Resize += delegate { max.Text = form.WindowState == FormWindowState.Maximized || form.IsLarge ? "\uE923" : "\uE922"; };
@@ -313,7 +312,7 @@ static class Desktop
         var full = BarButton("\uE740", "Full screen", Theme.Gdi(Theme.Now.Hover), delegate { form.ToggleFull(); });
         full.Width = (int)(46 * scale);
         tip.SetToolTip(full, "Full screen (Ctrl+Alt+Enter)");
-        bar.Controls.Add(title); bar.Controls.Add(pin); bar.Controls.Add(full); bar.Controls.Add(mute); bar.Controls.Add(min); bar.Controls.Add(max); bar.Controls.Add(close);
+        bar.Controls.Add(title); bar.Controls.Add(BarUi.Rule(scale)); bar.Controls.Add(pin); bar.Controls.Add(full); bar.Controls.Add(mute); bar.Controls.Add(BarUi.Rule(scale)); bar.Controls.Add(min); bar.Controls.Add(max); bar.Controls.Add(close);
         form.BackColor = bar.BackColor;
         form.Padding = new Padding(BoxForm.Grip);
         form.ClientSize = new Size(1280 + 2 * BoxForm.Grip, 720 + height + 2 * BoxForm.Grip);
@@ -375,14 +374,14 @@ static class Desktop
             }));
         };
         host.Confirm = delegate(string what) { return (bool)form.Invoke(new Func<bool>(delegate { return Risk.Ask(what); })); };
-        var teach = new Button { Dock = DockStyle.Right, Width = (int)(90 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9), Text = "Teach" };
-        teach.FlatAppearance.BorderSize = 0;
+        var teach = new Pill(scale, 74);
+        teach.Say("Teach", Theme.Gdi(Theme.Now.Dim), null, false);
         teach.Click += delegate
         {
             try
             {
-                if (!host.Teaching) { host.Record(true); teach.Text = "Stop rec"; return; }
-                string steps = host.Record(false); teach.Text = "Teach";
+                if (!host.Teaching) { host.Record(true); teach.Say("Stop rec", Color.FromArgb(255, 90, 90), Color.FromArgb(255, 90, 90), false); return; }
+                string steps = host.Record(false); teach.Say("Teach", Theme.Gdi(Theme.Now.Dim), null, false);
                 if (steps == "") { Choose(form, "Teach", "Nothing was recorded.", "OK"); return; }
                 Directory.CreateDirectory(Recipes.Folder);
                 string name = Recipes.Save("", steps);
@@ -392,36 +391,42 @@ static class Desktop
             catch (Exception e) { Choose(form, "Teach", e.Message, "OK"); }
         };
         MiniView mini = null;
-        var mark = new Button { Dock = DockStyle.Right, Width = (int)(190 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9) };
-        mark.FlatAppearance.BorderSize = 0;
-        mark.Click += delegate { host.Stopped = !host.Stopped; if (host.Stopped) host.Release(); };
+        var state = new Pill(scale, 128) { Quiet = true, Enabled = true };
+        var stop = new Pill(scale, 62);
+        stop.Click += delegate { host.Stopped = !host.Stopped; if (host.Stopped) host.Release(); };
         // Only this button pauses the agent: clicking or typing in Box does not.
-        var take = new Button { Dock = DockStyle.Right, Width = (int)(100 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9), Text = "Take over" };
-        take.FlatAppearance.BorderSize = 0;
+        var take = new Pill(scale, 92);
         take.Click += delegate { host.Paused = !host.Paused; if (host.Paused) host.Release(); };
         var look = new System.Windows.Forms.Timer { Interval = 500 };
         look.Tick += delegate
         {
             bool busy = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
-            take.Text = host.Paused ? "Hand back" : "Take over";
-            take.ForeColor = host.Paused ? (Theme.Now.Light ? Color.FromArgb(150, 80, 0) : Color.FromArgb(255, 176, 32)) : Theme.Gdi(Theme.Now.Dim);
-            teach.ForeColor = host.Teaching ? Color.FromArgb(255, 90, 90) : Theme.Gdi(Theme.Now.Dim);
             bool hidden = (form.IsParked || form.WindowState == FormWindowState.Minimized) && Extras.MiniView;
             if (hidden && mini == null && form.IsParked) { mini = new MiniView(form, host.Peek); mini.Show(); }
             else if (!hidden && mini != null) { mini.Close(); mini = null; }
-            mark.Text = host.Stopped ? "Agent stopped - allow" : host.Paused ? "You have control" : busy ? "Agent working - STOP" : host.HasHands ? "Agent ready - stop" : "Agent mode (not ready)";
-            mark.ForeColor = host.Stopped || host.Paused || busy ? (Theme.Now.Light ? Color.FromArgb(150, 80, 0) : Color.FromArgb(255, 176, 32)) : Theme.Gdi(Theme.Now.Dim);
+            Color dim = Theme.Gdi(Theme.Now.Dim), fore = Theme.Gdi(Theme.Now.Fore), warn = BarUi.Warn;
+            if (host.Stopped) state.Say("Agent stopped", warn, warn, false);
+            else if (host.Paused) state.Say("You have control", warn, warn, false);
+            else if (busy) state.Say("Agent working", fore, Theme.Gdi(Theme.Now.Accent), false);
+            else if (host.HasHands) state.Say("Agent ready", dim, Color.FromArgb(61, 220, 132), false);
+            else state.Say("Agent not ready", dim, dim, false);
+            // In a narrow window the less important ones make way.
+            int wide = (int)(form.ClientSize.Width / scale);
+            state.Visible = wide >= 900; teach.Visible = wide >= 730 || host.Teaching;
+            take.Say(host.Paused ? "Hand back" : "Take over", host.Paused ? warn : fore, null, host.Paused);
+            stop.Say(host.Stopped ? "Allow" : "Stop", host.Stopped ? warn : busy ? Color.FromArgb(255, 120, 100) : dim, null, host.Stopped);
         };
         look.Start();
         form.Disposed += delegate { look.Dispose(); if (mini != null) mini.Close(); };
         foreach (Control c in form.Controls)
             if (c is Panel && c.Dock == DockStyle.Top)
             {
-                c.Controls.Add(mark); c.Controls.SetChildIndex(mark, 1);   // left of the buttons
-                c.Controls.Add(take); c.Controls.SetChildIndex(take, 1);
-                c.Controls.Add(teach); c.Controls.SetChildIndex(teach, 1);
+                // Left to right after the title: status, Take over, Stop, Teach.
+                foreach (Control part in new Control[] { teach, stop, take, state }) { c.Controls.Add(part); c.Controls.SetChildIndex(part, 1); }
                 // Files dropped on the title bar go to the agent's drop box.
-                foreach (Control part in new Control[] { c, c.Controls[0] })
+                var parts = new System.Collections.Generic.List<Control> { c };
+                foreach (Control inside in c.Controls) parts.Add(inside);
+                foreach (Control part in parts)
                 {
                     part.AllowDrop = true;
                     part.DragEnter += delegate(object s, DragEventArgs e) { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
