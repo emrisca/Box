@@ -33,7 +33,7 @@ class Theme
             Dim = "#3A4F47", Hover = "#DAD9D8", Font = Mono, Header = "knight" },
         new Theme { Id = "grove", Name = "Amber Grove", Back = "#180A00", Fore = "#FFC21A", Bar = "#231003", Card = "#3D2208", Line = "#A8621A",
             Dim = "#E08E1F", Hover = "#3D2208", Font = Mono, Header = "grove" },
-        new Theme { Id = "eyes", Name = "Blacked Out", Back = "#010204", Fore = "#F2F2F2", Bar = "#0D0E10", Card = "#2B2B2B", Line = "#4A4A4A",
+        new Theme { Id = "eyes", Name = "Watchers", Back = "#010204", Fore = "#F2F2F2", Bar = "#0D0E10", Card = "#2B2B2B", Line = "#4A4A4A",
             Dim = "#9E9E9E", Hover = "#1C1C1C", Font = Mono, Header = "eyes" },
     };
 

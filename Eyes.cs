@@ -1,4 +1,4 @@
-// The Blacked Out theme's header: a crowd of small grey pixel eyes that watch the pointer and blink.
+// The Watchers theme's header: a crowd of small grey pixel eyes that watch the pointer and blink.
 // Drawn here from scratch, after the look of the blacked-out-eyes theme.
 using System;
 using System.Windows;
