@@ -94,9 +94,6 @@ Buttons marked **admin** show a Windows permission prompt. Each one can be turne
 - Your startup programs may open a second time inside it.
 - Roblox ran fine for me, but an update could change that. Box does not hide from anti-cheat and never will. Use it at your own risk.
 
-## Thanks
-
-[second-seat](https://github.com/cziberpv/second-seat) worked out much of how child sessions behave. Box is separate code and is not affiliated with Roblox or Microsoft.
 
 ## License
 
