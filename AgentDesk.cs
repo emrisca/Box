@@ -34,7 +34,22 @@ static partial class Desk
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, int flags, IntPtr extra);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int which, out int value, int size);
 
-    static string Title(IntPtr window) { var text = new StringBuilder(300); GetWindowText(window, text, text.Capacity); return text.ToString(); }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int most);
+
+    // SmartScreen and the like: a framed box on top of everything, with no title to list it by.
+    static bool Untitled(IntPtr window)
+    {
+        var kind = new StringBuilder(40); GetClassName(window, kind, kind.Capacity);
+        RECT r; GetWindowRect(window, out r);
+        return kind.ToString() == "ApplicationFrameWindow" && (WindowStyle(window, -20) & 0x8) != 0 && r.Right - r.Left >= 300 && r.Bottom - r.Top >= 200;
+    }
+
+    static string Title(IntPtr window)
+    {
+        var text = new StringBuilder(300); GetWindowText(window, text, text.Capacity);
+        if (text.Length > 0 || window == IntPtr.Zero || !Untitled(window)) return text.ToString();
+        return "Windows dialog with no title, such as SmartScreen (take a screenshot)";
+    }
 
     public static string FrontTitle() { return Title(GetForegroundWindow()); }
 

@@ -141,6 +141,7 @@ static class Agent
 
     static System.Collections.Generic.List<string> lastWords;
     static long lastFront;
+    static System.Collections.Generic.HashSet<long> known;   // the windows the agent has been told about
     static DateTime lastRead;
 
     // Actions that change something answer with what changed; a picture only if screenshot is true.
@@ -151,6 +152,8 @@ static class Agent
         Pointer.Brisk = Text(m, "brief") == "True";
         if (" click drag scroll type key open window arrange ".IndexOf(" " + action + " ") < 0) return Act(m);
         var before = Desk.Look();
+        // A window that turned up after the last answer (a slow Save dialog) would otherwise never be mentioned.
+        var late = Desk.Unseen(known, before);
         // What was written on the front window, to report what is new. Not in the middle of a batch, except around Enter.
         bool tell = " click type key ".IndexOf(" " + action + " ") >= 0 && (Text(m, "brief") != "True" || action == "key");
         // The last reading is the "before" of the next action, which saves reading the window twice.
@@ -169,6 +172,8 @@ static class Agent
         });
         else { Thread.Sleep(60); if (Desk.WindowsChanged(before)) Desk.Settle(); }
         var changes = Desk.Changes(before, Desk.Look(), Scale());
+        known = new System.Collections.Generic.HashSet<long>(Desk.Look().Windows.Keys);
+        if (late != "") changes["text"] = changes["text"] + late;
         if (nothing != null) changes["text"] = nothing + "\n" + changes["text"];
         if (action == "arrange") changes["text"] = answer["text"];
         var after = tell ? Desk.Look() : null;
@@ -895,7 +900,7 @@ class AgentHost
         }
     }
 
-    // The replay log: what the agent saw after each step, the newest 500, next to agent.log.
+    // The replay log: what the agent saw after each step, next to agent.log. Kept small: see Old.
     void Keep(string action, string png)
     {
         try
@@ -905,11 +910,25 @@ class AgentHost
             string name = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + "-" + action + ".png";
             File.WriteAllBytes(Path.Combine(folder, name), Convert.FromBase64String(png));
             Write("  picture: agent-replay\\" + name);
-            var kept = Directory.GetFiles(folder, "*.png");
-            Array.Sort(kept);
-            for (int i = 0; i < kept.Length - 500; i++) File.Delete(kept[i]);
+            foreach (string gone in Old(folder)) File.Delete(gone);
         }
         catch (Exception e) { Write("  picture not saved: " + e.Message); }
+    }
+
+    // The pictures to drop: past the newest 200, past 50 MB in all, or more than a week old.
+    internal static System.Collections.Generic.List<string> Old(string folder)
+    {
+        var kept = Directory.GetFiles(folder, "*.png");
+        Array.Sort(kept); Array.Reverse(kept);   // newest first: the names start with the date and time
+        var gone = new System.Collections.Generic.List<string>();
+        long total = 0;
+        for (int i = 0; i < kept.Length; i++)
+        {
+            var file = new FileInfo(kept[i]);
+            total += file.Length;
+            if (i >= 200 || total > 50L * 1024 * 1024 || (i > 0 && file.LastWriteTime < DateTime.Now.AddDays(-7))) gone.Add(kept[i]);
+        }
+        return gone;
     }
 
     void Write(string line)

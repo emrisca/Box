@@ -55,6 +55,14 @@ static partial class Desk
         return false;
     }
 
+    // Windows that are open now and were not when the agent was last answered.
+    public static string Unseen(HashSet<long> known, State now)
+    {
+        var said = new StringBuilder();
+        if (known != null) foreach (var w in now.Windows) if (!known.Contains(w.Key)) said.Append("\nAppeared since your last step: ").Append(w.Value).Append(" (id ").Append(w.Key).Append(')');
+        return said.ToString();
+    }
+
     public static Message Changes(State before, State after, double scale)
     {
         var said = new StringBuilder("Done.");

@@ -72,6 +72,11 @@ static class Checks
             Account.Replace(source, target);
             Check(File.ReadAllText(target) == "new", "a program in use is replaced");
         }
+        var replay = Path.Combine(folder, "replay"); Directory.CreateDirectory(replay);
+        for (int i = 0; i < 205; i++) File.WriteAllText(Path.Combine(replay, "20270101-" + i.ToString("000000") + ".png"), "x");
+        var old = Path.Combine(replay, "20260101-000000.png"); File.WriteAllText(old, "x"); File.SetLastWriteTime(old, DateTime.Now.AddDays(-30));
+        var gone = AgentHost.Old(replay);
+        Check(gone.Count == 6 && gone.Contains(old) && !gone.Contains(Path.Combine(replay, "20270101-000204.png")), "replay pictures are trimmed: " + gone.Count);
         Directory.Delete(folder, true);
     }
 

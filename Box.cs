@@ -155,6 +155,22 @@ class Home
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <Style TargetType='ScrollBar'>
+      <Setter Property='Width' Value='8'/><Setter Property='MinWidth' Value='8'/><Setter Property='Background' Value='Transparent'/>
+      <Setter Property='Template'><Setter.Value>
+        <ControlTemplate TargetType='ScrollBar'>
+          <Track x:Name='PART_Track' IsDirectionReversed='True'>
+            <Track.Thumb>
+              <Thumb>
+                <Thumb.Template>
+                  <ControlTemplate TargetType='Thumb'><Border Background='#333333' CornerRadius='4' Margin='1,0'/></ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
     <Style TargetType='ContextMenu'>
       <Setter Property='Foreground' Value='#FFFFFF'/><Setter Property='FontFamily' Value='Segoe UI Variable Text, Segoe UI'/><Setter Property='FontSize' Value='14'/>
       <Setter Property='Template'><Setter.Value>
