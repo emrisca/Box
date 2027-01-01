@@ -59,6 +59,20 @@ static class Account
     // Whether other accounts can already run Box's helpers.
     public static bool ForOthers { get { return Read(Registry.LocalMachine, Run, "BoxAgentAll") != null && CopyIsCurrent; } }
 
+    // Set up once, but this Box has been rebuilt or updated since: other accounts still run the old one.
+    public static bool Stale { get { return Read(Registry.LocalMachine, Run, "BoxAgentAll") != null && !CopyIsCurrent; } }
+
+    // A running program cannot be overwritten, but it can be renamed out of the way.
+    public static void Replace(string source, string target)
+    {
+        foreach (string old in Directory.GetFiles(Path.GetDirectoryName(target), Path.GetFileName(target) + ".old*"))
+            try { File.Delete(old); }
+            catch (UnauthorizedAccessException) { }   // still running; it goes next time
+            catch (IOException) { }
+        if (File.Exists(target)) File.Move(target, target + ".old" + DateTime.Now.Ticks);
+        File.Copy(source, target);
+    }
+
     public static bool CopyIsCurrent
     {
         get
@@ -124,8 +138,7 @@ static class Account
         Directory.CreateDirectory(Shared);
         Directory.SetAccessControl(Shared, only);
         var copy = Path.Combine(Shared, "Box.exe");
-        File.Delete(copy);
-        File.Copy(Process.GetCurrentProcess().MainModule.FileName, copy);
+        Replace(Process.GetCurrentProcess().MainModule.FileName, copy);
         using (var k = Registry.LocalMachine.CreateSubKey(Run))
         {
             k.SetValue("BoxSoundAll", "\"" + copy + "\" sound auto");

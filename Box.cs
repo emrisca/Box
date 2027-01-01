@@ -354,6 +354,7 @@ class Home
             window.Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (ok && then != null) then();
+                if (ok && what == "share" && on) said = "Done. Sign out of Box and start it again to use the new helpers.";
                 if (ok && what == "smooth") said = "Done. Sign out of Box and start it again to see the change.";
                 if (ok && what == "password" && on) said = "Done. Now lock your PC (Win+L) and sign in once with your password.";
                 if (ok && what == "account" && on) said = "Account ready. Sign out of Box if it is running, then Start Box. Install and sign in to your programs inside it the first time.";
@@ -375,10 +376,13 @@ class Home
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
         bool agent = Extras.AgentMode, others = Account.ForOthers;
-        string now = "" + Extras.DoneSound + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
+        string now = "" + Extras.DoneSound + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + Account.Stale + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
+        if (Account.Stale)   // on every tab, above everything else
+            Row("Helpers are out of date", "Box has changed since it was copied for other accounts, so they still run the old one. Afterwards, sign out of Box and start it again.", null,
+                "Update", true, delegate { Elevate("share", true, null); });
         if (page == 1) { Options(opens, onTop, picture, updates, separate); return; }
         if (page == 2) { AgentPage(agent, others); return; }
         Row("Second desktop", "Required. Lets Windows open the desktop that Box shows.", desktop, desktop ? "Turn off" : "Turn on", true,
@@ -602,6 +606,7 @@ class Home
         if (!desktop) { head = "Not ready yet"; why = "Turn on Second desktop below."; }
         else if (RobloxHere()) { head = "Close Roblox first"; why = "Roblox is open on this desktop. Close it before you start it in Box."; }
         else if (passwordBlocked) { head = "Sign-in may fail"; why = "Windows Hello only is on. If Box rejects your password, use Allow under Password sign-in."; }
+        else if (Account.Stale) { head = "Helpers are out of date"; why = "Other accounts still run an older Box. Use Update below."; }
         else { good = true; if (running) { head = "Box is running"; why = "Start Box brings you back to it."; } }
         ((TextBlock)window.FindName("Ready")).Text = head;
         ((TextBlock)window.FindName("Why")).Text = why;
