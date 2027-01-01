@@ -164,6 +164,26 @@ class BoxForm : Form
         base.OnActivated(e);
     }
     public event Action Settled;   // a drag or resize just ended
+
+    // For an agent that needs more room: sizes the window so the desktop gets the asked size, within your screen.
+    // Keeps the focus and the stacking order as they are. A window moved out of sight stays there.
+    public Size DesktopSize(string size, int width, int height, int bar)
+    {
+        if (Full) throw new InvalidOperationException("Box is full screen; leave it that way or ask the user.");
+        if (WindowState != FormWindowState.Normal) ShowWindow(Handle, 4);
+        var work = Screen.FromPoint(parked ?? Location).WorkingArea;
+        int w, h;
+        if (size == "full") { w = work.Width; h = work.Height; }
+        else if (size == "normal") { w = 1280 + 2 * Grip; h = 720 + bar + 2 * Grip; }
+        else if (width >= 800 && height >= 600) { w = Math.Min(width + 2 * Grip, work.Width); h = Math.Min(height + bar + 2 * Grip, work.Height); }
+        else throw new ArgumentException("give size full or normal, or a width of at least 800 and a height of at least 600");
+        var at = parked ?? Location;
+        var place = new Point(Math.Max(work.X, Math.Min(at.X, work.Right - w)), Math.Max(work.Y, Math.Min(at.Y, work.Bottom - h)));
+        if (parked != null) parked = place;
+        SetWindowPos(Handle, IntPtr.Zero, parked != null ? -30000 : place.X, parked != null ? -30000 : place.Y, w, h, 0x14);
+        if (Settled != null) Settled();
+        return new Size(w - 2 * Grip, h - bar - 2 * Grip);
+    }
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x30000; return p; } }   // minimise and maximise boxes
 
     Rectangle before;   // where the window was before it was made large
@@ -343,6 +363,17 @@ static class Desktop
             form.BeginInvoke(new Action(delegate { if (form.WindowState == FormWindowState.Minimized) { form.Park(); Thread.Sleep(300); } }));
         };
         float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
+        host.Resize = delegate(System.Collections.Generic.Dictionary<string, object> asked)
+        {
+            return (Size)form.Invoke(new Func<Size>(delegate
+            {
+                int bar = 0;
+                foreach (Control c in form.Controls) if (c is Panel && c.Dock == DockStyle.Top && c.Visible) bar = c.Height;
+                object v;
+                return form.DesktopSize(asked.TryGetValue("size", out v) ? "" + v : "", asked.TryGetValue("width", out v) ? Convert.ToInt32(v) : 0,
+                    asked.TryGetValue("height", out v) ? Convert.ToInt32(v) : 0, bar);
+            }));
+        };
         host.Confirm = delegate(string what) { return (bool)form.Invoke(new Func<bool>(delegate { return Risk.Ask(what); })); };
         var teach = new Button { Dock = DockStyle.Right, Width = (int)(90 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9), Text = "Teach" };
         teach.FlatAppearance.BorderSize = 0;

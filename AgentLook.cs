@@ -16,12 +16,19 @@ static partial class Desk
         public Dictionary<long, string> Windows = new Dictionary<long, string>();
         public long Front;
         public string Focus = "";
+        public Dictionary<long, string> Places = new Dictionary<long, string>();   // "minimized", "maximized" or empty, then the rectangle
+        public Dictionary<long, Rectangle> Rects = new Dictionary<long, Rectangle>();
     }
 
     public static State Look()
     {
         var state = new State { Front = (long)GetForegroundWindow() };
-        foreach (var w in Windows()) state.Windows[(long)w] = Title(w);
+        foreach (var w in Windows())
+        {
+            state.Windows[(long)w] = Title(w);
+            state.Places[(long)w] = IsIconic(w) ? "minimized" : IsZoomed(w) ? "maximized" : "";
+            state.Rects[(long)w] = Outer(w);
+        }
         try { state.Focus = Apart(delegate { return Describe(AutomationElement.FocusedElement); }); }
         catch (Exception) { }   // nothing has the focus, or it went away while we looked
         return state;
@@ -40,12 +47,21 @@ static partial class Desk
         return kind + " \"" + Short(e.Cached.Name ?? "") + "\"" + (string.IsNullOrEmpty(value) ? "" : " [" + Short(value) + "]");
     }
 
-    public static Message Changes(State before, State after)
+    public static Message Changes(State before, State after, double scale)
     {
         var said = new StringBuilder("Done.");
         var opened = new List<long>();
         foreach (var w in after.Windows) if (!before.Windows.ContainsKey(w.Key)) { opened.Add(w.Key); said.Append("\nOpened: ").Append(w.Value).Append(" (id ").Append(w.Key).Append(')'); }
         foreach (var w in before.Windows) if (!after.Windows.ContainsKey(w.Key)) said.Append("\nClosed: ").Append(w.Value);
+        foreach (var w in after.Windows)
+        {
+            Rectangle was; if (!before.Rects.TryGetValue(w.Key, out was)) continue;
+            Rectangle now = after.Rects[w.Key]; string place = after.Places[w.Key];
+            bool changed = place != before.Places[w.Key];
+            if (place == "minimized") { if (changed) said.Append("\nMinimized: ").Append(w.Value); continue; }
+            if (changed || Math.Abs(now.X - was.X) > 4 || Math.Abs(now.Y - was.Y) > 4 || Math.Abs(now.Width - was.Width) > 4 || Math.Abs(now.Height - was.Height) > 4)
+                said.Append(place == "maximized" ? "\nMaximized: " : "\nMoved: ").Append(w.Value).Append(" (id ").Append(w.Key).Append(") now at ").Append(Where(now, scale));
+        }
         string name;
         if (before.Front != after.Front || (after.Windows.TryGetValue(after.Front, out name) && before.Windows.ContainsKey(after.Front) && before.Windows[after.Front] != name))
             said.Append("\nIn front: ").Append(Title(new IntPtr(after.Front)));

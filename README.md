@@ -34,6 +34,9 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 **What an agent can do**
 
 - Read the screen as named buttons and fields (not every app exposes them), click, type, manage windows and wait for things.
+- Tile windows: the pointer picks each up by its title bar and drags it into a grid, columns or rows.
+- Say when a program it opened shows no window, for example because it is already running on your desktop.
+- Make the Box desktop bigger when programs will not fit, if you turn on **Let agents resize Box** (off).
 - Several steps in one call. Actions answer with what changed, so pictures are only sent when asked for, whole, half size, one area or just what changed.
 - Use your **drop box** (`Public Documents\Box Drop`): add files on the Agent tab or drop them on Box's title bar, and collect results from `out`.
 - Follow a task you showed it: click **Teach** in the Box title bar, do it once, click **Stop rec**. Box saves the steps in `recipes` for the agent to read and adapt. It never replays them by itself, and passwords are left out. Do not use it in games.

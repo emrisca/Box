@@ -258,7 +258,7 @@ class Home
     Home()
     {
         status = (TextBlock)window.FindName("Status"); rows = (StackPanel)window.FindName("Rows");
-        ((ScrollViewer)window.FindName("Scroll")).MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 530);   // long tabs scroll
+        ((ScrollViewer)window.FindName("Scroll")).MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - 660);   // long tabs scroll
         window.AllowDrop = true;
         window.Drop += delegate(object s, DragEventArgs e)
         {
@@ -286,7 +286,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.MiniView = true; Extras.AgentCursor = true; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
+                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
             });
         };
 
@@ -373,7 +373,7 @@ class Home
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
         bool agent = Extras.AgentMode, others = Account.ForOthers;
-        string now = "" + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
+        string now = "" + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -497,6 +497,9 @@ class Home
         bool cursor = Extras.AgentCursor;
         Row("Agent cursor", "Shows an orange cursor in Box with what the agent is about to do.", cursor, cursor ? "Turn off" : "Turn on", false,
             delegate { Extras.AgentCursor = !cursor; drawn = ""; Refresh(); });
+        bool resize = Extras.AgentResize;
+        Row("Let agents resize Box", "An agent may change the size of your Box window to fit programs on its desktop.", resize, resize ? "Turn off" : "Turn on", false,
+            delegate { Extras.AgentResize = !resize; drawn = ""; Refresh(); });
         Row("Replay timeline", "Step through what the agent did.", null, "Open", false, delegate { Timeline.Show(window); });
         Row("Drop box · add", "Give the agent files. You can also drop them on this window or the Box title bar.", null, "Add files...", false, delegate
         {

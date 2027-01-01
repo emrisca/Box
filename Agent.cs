@@ -138,12 +138,15 @@ static class Agent
     {
         string action = Text(m, "action");
         Pointer.On = Text(m, "cursor") != "False";
-        if (" click drag scroll type key open window ".IndexOf(" " + action + " ") < 0) return Act(m);
+        if (" click drag scroll type key open window arrange ".IndexOf(" " + action + " ") < 0) return Act(m);
         var before = Desk.Look();
         var answer = Act(m);
         if (answer.ContainsKey("error")) return answer;
+        string nothing = action == "open" ? Desk.Opened(before, Text(m, "target")) : null;
         Desk.Settle();
-        var changes = Desk.Changes(before, Desk.Look());
+        var changes = Desk.Changes(before, Desk.Look(), Scale());
+        if (nothing != null) changes["text"] = nothing + "\n" + changes["text"];
+        if (action == "arrange") changes["text"] = answer["text"];
         if (Text(m, "screenshot") != "True") return changes;
         var picture = Screenshot(m);
         picture["text"] = changes["text"];
@@ -163,11 +166,15 @@ static class Agent
                 using (Pointer.Aside()) return new Message { { "name", Desk.At(at, Text(m, "ref")) } };
             case "exists": return new Message { { "ok", System.IO.File.Exists(Environment.ExpandEnvironmentVariables(Text(m, "path"))) } };
             case "release": Pointer.Release(); return done;
+            case "size":
+                var now = Desktop_();
+                return new Message { { "width", now.Width }, { "height", now.Height }, { "shot", (int)Math.Round(now.Width * Scale()) + "x" + (int)Math.Round(now.Height * Scale()) } };
             case "record_start": Pointer.Release(); Recorder.Start(Scale()); return done;
             case "record_stop": return new Message { { "ok", true }, { "steps", Recorder.Stop() } };
             case "read_screen": return Desk.Read(Text(m, "window"), Text(m, "find"), Scale());
             case "list_windows": return Desk.List(Scale());
             case "window": Desk.Window(m, Scale()); return done;
+            case "arrange": return Desk.Arrange(m, Scale());
             case "wait_for":
                 Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m));
                 Desk.Settle();   // a window shows up before it is ready to be typed into
@@ -313,7 +320,7 @@ static class Agent
         {
             Tool("screenshot", "See the Box desktop (about 1200 tokens). small: half size. changed: only what changed since the last picture. x,y,width,height: just that part. Positions for the other tools are pixels of the full picture.", "small?:boolean changed?:boolean x?:integer y?:integer width?:integer height?:integer"),
             Tool("read_screen", "List the controls in the front window by name, each with a ref for click. Cheaper than a screenshot. window: an id from list_windows, taskbar or desktop. find: only controls containing this text.", "window?:string find?:string"),
-            Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window or wait_for) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
+            Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange or wait_for) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
             Tool("click", "Click a control (ref from read_screen) or a position (x and y). button: left (default), right or middle. double: true for a double click. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string ref?:string x?:integer y?:integer button?:string double?:boolean screenshot?:boolean"),
             Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer note?:string screenshot?:boolean"),
             Tool("scroll", "Turn the mouse wheel at x,y. amount in notches, positive is up." + After, "x:integer y:integer amount:integer note?:string screenshot?:boolean"),
@@ -323,6 +330,8 @@ static class Agent
             Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). With neither, just wait. Up to 60 seconds.", "window?:string text?:string seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore or move (with x, y, width, height)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
+            Tool("arrange", "Tile windows: the pointer drags each into place. windows: ids or parts of titles, in order left to right, top to bottom. layout: grid (default; 4 windows make 2x2), columns or rows. note: shown beside the pointer.", "windows:strings layout?:string note?:string screenshot?:boolean"),
+            Tool("resize_desktop", "Change the size of the Box desktop, for windows that will not fit. size: full (the user's whole screen) or normal (1280x720), or give width and height. Needs the user's permission.", "size?:string width?:integer height?:integer note?:string"),
             Tool("run", "Run a PowerShell command (or shell: cmd) in Box and get its output. Up to 120 seconds. Needs 'Commands and files' turned on by the user.", "command:string shell?:string folder?:string seconds?:integer"),
             Tool("read_file", "Read a text file, 30000 characters at a time. Needs 'Commands and files'.", "path:string offset?:integer"),
             Tool("write_file", "Write a text file; append: true adds to it. Needs 'Commands and files'.", "path:string content:string append?:boolean"),
@@ -340,7 +349,7 @@ static class Agent
         foreach (string field in fields.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var part = field.Split(':'); string key = part[0].TrimEnd('?');
-            properties[key] = part[1] == "array" ? new Message { { "type", "array" }, { "items", new Message { { "type", "object" } } } } : new Message { { "type", part[1] } };
+            properties[key] = part[1] == "strings" ? new Message { { "type", "array" }, { "items", new Message { { "type", "string" } } } } : part[1] == "array" ? new Message { { "type", "array" }, { "items", new Message { { "type", "object" } } } } : new Message { { "type", part[1] } };
             if (!part[0].EndsWith("?")) required.Add(key);
         }
         return new Message { { "name", name }, { "description", description },
@@ -391,8 +400,8 @@ static class Agent
             var step = item as Message;
             n++;
             if (n > 30) return new Message { { "error", "at most 30 steps" }, { "text", said.ToString() } };
-            if (step == null || " click drag scroll type key open window wait_for ".IndexOf(" " + Text(step, "action") + " ") < 0)
-                return new Message { { "error", "step " + n + " needs an action: click, drag, scroll, type, key, open, window or wait_for" }, { "text", said.ToString() } };
+            if (step == null || " click drag scroll type key open window arrange wait_for ".IndexOf(" " + Text(step, "action") + " ") < 0)
+                return new Message { { "error", "step " + n + " needs an action: click, drag, scroll, type, key, open, window, arrange or wait_for" }, { "text", said.ToString() } };
             var one = new Message(step); one.Remove("screenshot");
             var answer = Ask(one);
             said.Append(n).Append(". ").Append(Text(one, "action")).Append(": ").Append(answer.ContainsKey("error") ? "ERROR " + answer["error"] : Text(answer, "text")).Append('\n');
@@ -436,6 +445,7 @@ class AgentHost
     public volatile bool Paused;          // the user is using Box; until they hand it back
     public DateTime LastUsed;
     public Func<string, bool> Confirm;    // asks the user about a risky step, on their desktop
+    public Func<Message, Size> Resize;    // changes the size of the Box window; answers with the desktop size it will have
     public event Action Asked;            // a request arrived
     NamedPipeServerStream hands;
     StreamReader answers;
@@ -525,15 +535,35 @@ class AgentHost
         Write(words.ToString());
         LastUsed = DateTime.Now;
         if (Asked != null) Asked();
+        if (action == "resize_desktop") return Resized(request);
         var result = ToHands(request, action);
         LastUsed = DateTime.Now;
         if (result.ContainsKey("png") && Extras.AgentReplay) Keep(action, result["png"].ToString());
-        else if (Extras.AgentReplay && !result.ContainsKey("error") && " click drag scroll type key open window ".IndexOf(" " + action + " ") >= 0)
+        else if (Extras.AgentReplay && !result.ContainsKey("error") && " click drag scroll type key open window arrange ".IndexOf(" " + action + " ") >= 0)
         {
             var seen = ToHands(new Message { { "action", "screenshot" }, { "quiet", true } }, "screenshot");   // for the replay log only; not sent to the agent
             if (seen.ContainsKey("png")) Keep(action, seen["png"].ToString());
         }
         return result;
+    }
+
+    Message Resized(Message request)
+    {
+        if (!Extras.AgentResize || Resize == null) return Agent.Error("The user has not allowed agents to resize Box (Agent tab).");
+        Size wanted;
+        try { wanted = Resize(request); }
+        catch (Exception e) { return Agent.Error((e.InnerException ?? e).Message); }
+        // The second desktop takes a few seconds to change; look until the picture has the new shape.
+        string seen = "";
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 12; Thread.Sleep(700))
+        {
+            var size = ToHands(new Message { { "action", "size" } }, "size");
+            if (size.ContainsKey("error")) return size;
+            seen = Agent.Text(size, "width") + "x" + Agent.Text(size, "height");
+            if (Math.Abs(Agent.Number(size, "width") - wanted.Width) <= 4 && Math.Abs(Agent.Number(size, "height") - wanted.Height) <= 4)
+                return new Message { { "ok", true }, { "text", "The desktop is now " + seen + ". Screenshots and positions are " + Agent.Text(size, "shot") + ". Take a new screenshot before clicking." } };
+        }
+        return Agent.Error("The window was resized but the desktop is still " + seen + ". The user's Picture size setting may limit it.");
     }
 
     // Null if the step is harmless, otherwise what to ask the user.

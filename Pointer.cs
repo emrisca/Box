@@ -227,9 +227,9 @@ static class Pointer
     static void Wake() { if (!sinceUse.IsRunning) shown.Restart(); sinceUse.Restart(); HideArrow(); }
 
     // Moves the real mouse and the drawn pointer together: a slight arc, easing in and out, longer for longer trips.
-    public static void Glide(Point to, string caption, Rectangle around)
+    public static void Glide(Point to, string caption, Rectangle around, Action<Point> carry = null)
     {
-        if (!On) { SetCursorPos(to.X, to.Y); return; }
+        if (!On) { SetCursorPos(to.X, to.Y); if (carry != null) carry(to); return; }
         Ready();
         Point from; GetCursorPos(out from);
         double dx = to.X - from.X, dy = to.Y - from.Y, far = Math.Sqrt(dx * dx + dy * dy);
@@ -243,10 +243,11 @@ static class Pointer
             double t = clock.ElapsedMilliseconds / lasts, e = t * t * t * (t * (t * 6 - 15) + 10), u = 1 - e;
             tip = new Point((int)(u * u * from.X + 2 * u * e * mx + e * e * to.X), (int)(u * u * from.Y + 2 * u * e * my + e * e * to.Y));
             SetCursorPos(tip.X, tip.Y);
+            if (carry != null) carry(tip);
             On_(Paint);
             Thread.Sleep(8);
         }
-        tip = to; SetCursorPos(to.X, to.Y); outline = around; Wake();
+        tip = to; SetCursorPos(to.X, to.Y); if (carry != null) carry(to); outline = around; Wake();
         On_(delegate { Paint(); Frame(); });
         Thread.Sleep(90);   // a beat on the target before acting
     }
