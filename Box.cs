@@ -2,6 +2,7 @@
 //   Box.exe                    the start screen
 //   Box.exe open               the Box window
 //   Box.exe sound [auto]       the sound helper, inside the Box window
+//   Box.exe autostart          opens the chosen program, inside the Box window
 //   Box.exe admin <what> on|off   one setup switch, started by the start screen with a UAC prompt
 using System;
 using System.Diagnostics;
@@ -175,7 +176,11 @@ class Home
         </StackPanel>
       </DockPanel>
     </Border>
-    <TextBlock Text='Set up' FontSize='16' FontWeight='SemiBold' Margin='0,22,0,8'/>
+    <Button x:Name='Update' Visibility='Collapsed' Margin='0,10,0,0'/>
+    <StackPanel Orientation='Horizontal' Margin='0,22,0,8'>
+      <Button x:Name='SetupTab' Content='Set up' FontWeight='SemiBold' Margin='0,0,8,0'/>
+      <Button x:Name='OptionsTab' Content='Options' FontWeight='SemiBold'/>
+    </StackPanel>
     <StackPanel x:Name='Rows'/>
     <Border BorderBrush='#262626' BorderThickness='0,1,0,0' Padding='0,16,0,0'>
       <StackPanel>
@@ -203,7 +208,7 @@ class Home
     readonly TextBlock status;
     readonly Button start, signOut, remove;
     readonly StackPanel rows;
-    bool busy;
+    bool busy, options;   // which tab is showing
     string drawn = "";
 
     Home()
@@ -226,9 +231,28 @@ class Home
         };
         remove.Click += delegate
         {
-            if (MessageBox.Show("Turn off the second desktop, smooth picture and sound helper, and forget any saved password?\n\nThe password sign-in switch stays as it is; use its own button.", "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
-            Elevate("all", false, delegate { Settings.SetSound(false); Settings.Forget(); });
+            if (MessageBox.Show("Turn off the second desktop, smooth picture, sound helper and every option, and forget any saved password?\n\nThe password sign-in switch stays as it is; use its own button.", "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+            Elevate("all", false, delegate
+            {
+                Settings.SetSound(false); Settings.Forget();
+                Extras.Opens = ""; Extras.OnTop = false; Extras.Light = false; Extras.Updates = false;
+            });
         };
+
+        var setupTab = (Button)window.FindName("SetupTab"); var optionsTab = (Button)window.FindName("OptionsTab");
+        Action<bool> tab = delegate(bool second)
+        {
+            options = second; drawn = "";
+            (second ? optionsTab : setupTab).BorderBrush = Brushes.White;
+            (second ? setupTab : optionsTab).ClearValue(Control.BorderBrushProperty);
+            Refresh();
+        };
+        setupTab.Click += delegate { tab(false); };
+        optionsTab.Click += delegate { tab(true); };
+        tab(false);
+        var update = (Button)window.FindName("Update");
+        update.Click += delegate { Process.Start(new ProcessStartInfo(Extras.Releases) { UseShellExecute = true }); };
+        if (Extras.Updates) LookForUpdate();
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += delegate { Refresh(); };
@@ -272,10 +296,13 @@ class Home
         Indicate(desktop, smooth, sound, hello && !password, running);
         string account = Account.Name;
         bool separate = Account.InUse, current = account == null || Account.CopyIsCurrent;
-        string now = "" + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
+        string opens = Extras.Opens;
+        bool onTop = Extras.OnTop, light = Extras.Light, updates = Extras.Updates;
+        string now = "" + options + opens + onTop + light + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
+        if (options) { Options(opens, onTop, light, updates, separate); return; }
         Row("Second desktop", "Required. Lets Windows open the desktop that Box shows.", desktop, desktop ? "Turn off" : "Turn on", true,
             delegate { Elevate("desktop", !desktop, null); });
         Row("Smooth picture", "About 60 frames a second instead of 30.", smooth, smooth ? "Turn off" : "Turn on", true,
@@ -309,6 +336,58 @@ class Home
         }
         Row("Faster sound", "Starts a small helper each time Box signs in.", sound, sound ? "Turn off" : "Turn on", false,
             delegate { Settings.SetSound(!sound); drawn = ""; status.Text = sound ? "Sound helper off." : "Done. It starts at the next Box sign in."; Refresh(); });
+    }
+
+    void Options(string opens, bool onTop, bool light, bool updates, bool separate)
+    {
+        string name = opens == "" ? "Nothing" : opens == "roblox" ? "Roblox" : System.IO.Path.GetFileNameWithoutExtension(opens);
+        var pick = Row("Open at start", separate ? "Works only while Box signs in as you." : "Opens when Box signs in: " + name + ".",
+            opens != "", "Choose", false, delegate { });
+        var menu = new ContextMenu { PlacementTarget = pick, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        Action<string, Func<string>> choice = delegate(string header, Func<string> value)
+        {
+            var item = new MenuItem { Header = header, Foreground = Brushes.Black };
+            item.Click += delegate
+            {
+                string chosen = value();
+                if (chosen == null) return;
+                Extras.Opens = chosen; drawn = ""; status.Text = "Saved. It applies the next time Box signs in."; Refresh();
+            };
+            menu.Items.Add(item);
+        };
+        choice("Nothing", delegate { return ""; });
+        choice("Roblox", delegate { return "roblox"; });
+        choice("A program or shortcut...", delegate
+        {
+            var file = new OpenFileDialog { Filter = "Programs and shortcuts|*.exe;*.lnk;*.url", DereferenceLinks = false };
+            return file.ShowDialog(window) == true ? file.FileName : null;
+        });
+        pick.Click += delegate { menu.IsOpen = true; };
+        pick.IsEnabled = !busy && !separate;
+        Row("Light picture", "Runs Box at 720p and stretches it to the window. Easier on your PC. Applies when you next open Box.",
+            light, light ? "Turn off" : "Turn on", false, delegate { Extras.Light = !light; drawn = ""; Refresh(); });
+        Row("Always on top", "Keeps the Box window above your other windows. The pin in its title bar does the same.",
+            onTop, onTop ? "Turn off" : "Turn on", false, delegate { Extras.OnTop = !onTop; drawn = ""; Refresh(); });
+        Row("Update notice", "Asks GitHub for the newest version when this screen opens. Nothing is downloaded.",
+            updates, updates ? "Turn off" : "Turn on", false, delegate
+            {
+                Extras.Updates = !updates; drawn = ""; Refresh();
+                if (!updates) LookForUpdate(); else ((Button)window.FindName("Update")).Visibility = Visibility.Collapsed;
+            });
+    }
+
+    void LookForUpdate()
+    {
+        Extras.CheckForUpdate(delegate(string version)
+        {
+            window.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (!Extras.Updates) return;
+                var update = (Button)window.FindName("Update");
+                update.Content = "Version " + version + " is available. Open the download page";
+                update.Visibility = Visibility.Visible;
+            }));
+        });
     }
 
     static bool RobloxHere()
@@ -373,7 +452,7 @@ class Home
         drawn = ""; status.Text = saved ? "Password saved. It is used the next time Box connects." : "Nothing was saved."; Refresh();
     }
 
-    void Row(string title, string text, bool on, string action, bool admin, Action click)
+    Button Row(string title, string text, bool on, string action, bool admin, Action click)
     {
         var line = new DockPanel { Margin = new Thickness(0, 12, 0, 12) };
         var button = new Button { Content = action, MinWidth = 130, IsEnabled = !busy, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0),
@@ -389,6 +468,7 @@ class Home
         words.Children.Add(new TextBlock { Text = text, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)), TextWrapping = TextWrapping.Wrap });
         line.Children.Add(words);
         rows.Children.Add(new Border { BorderBrush = new SolidColorBrush(Color.FromRgb(0x26, 0x26, 0x26)), BorderThickness = new Thickness(0, 1, 0, 0), Child = line });
+        return button;
     }
 
     [STAThread]
@@ -397,6 +477,7 @@ class Home
         string mode = args.Length > 0 ? args[0] : "";
         if (mode == "admin") return args.Length == 3 ? Settings.Admin(args[1], args[2] == "on") : 1;
         if (mode == "sound") { Sound.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
+        if (mode == "autostart") { Extras.Autostart(); return 0; }
         Native.SetProcessDPIAware();
         if (mode == "open") return Desktop.Open();
         if (Native.GetSystemMetrics(0x1000) != 0) { MessageBox.Show("You are already inside Box.", "Box"); return 0; }

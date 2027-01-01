@@ -19,13 +19,15 @@ You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 
 **Remember password** is optional. It saves your Windows password on your PC, encrypted for your account, so Box doesn't have to ask. Programs running as you could still decrypt it.
 
+The **Options** tab has four extras, all off until you turn them on: open Roblox or another program when Box signs in (not with a second account), a lighter 720p picture, always on top (also the pin in the title bar), and a notice when a new version is out. The notice asks GitHub for the latest release when the start screen opens.
+
 **Second account** is optional. Box creates a standard Windows account with its own files and sign-ins, and you install your games again inside it. It keeps a copy of Box in `C:\ProgramData\Box` for that account. Right-click the row to remove the account and its files. This is separation, not a security boundary. It is new and has not been tested on many PCs.
 
 Buttons marked **admin** show a Windows permission prompt. Each one can be turned off again, and **Undo all setup** turns off everything except the password sign-in switch, which has its own button.
 
 ## While playing
 
-- **Ctrl+Alt+Esc** (left Ctrl) gets you out: it frees the mouse and puts Box behind your other windows. Games inside keep running.
+- **Ctrl+Alt+Esc** (left Ctrl) gets you out: it frees the mouse and puts Box behind your other windows, even when pinned. Games inside keep running.
 - The speaker button in the title bar mutes Box without touching your other sound.
 - If the connection drops, Box says why in plain words and offers **Reconnect**. If Windows' remote display driver crashes, Box reconnects by itself.
 - Drag an edge to resize the window, or double-click the title bar to maximize it. The picture goes up to 1920×1080, to keep the frame rate up.

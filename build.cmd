@@ -3,4 +3,4 @@ rem Builds Box.exe with the C# compiler that ships with Windows. Nothing to inst
 set NET=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319
 "%NET%\csc.exe" /nologo /target:winexe /out:"%~dp0Box.exe" /win32icon:"%~dp0box.ico" /lib:"%NET%\WPF" ^
  /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Windows.Forms.dll ^
- /r:System.Drawing.dll /r:System.Core.dll /r:System.Security.dll /r:Microsoft.CSharp.dll "%~dp0Box.cs" "%~dp0Desktop.cs" "%~dp0Sound.cs" "%~dp0Account.cs" "%~dp0Version.cs"
+ /r:System.Drawing.dll /r:System.Core.dll /r:System.Security.dll /r:Microsoft.CSharp.dll "%~dp0Box.cs" "%~dp0Desktop.cs" "%~dp0Sound.cs" "%~dp0Account.cs" "%~dp0Extras.cs" "%~dp0Version.cs"

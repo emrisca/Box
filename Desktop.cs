@@ -94,6 +94,7 @@ class MouseLock : IDisposable
         Desktop.Log("left Box with Ctrl+Alt+Esc");
         Set(false);
         down = ctrl = alt = false;
+        form.TopMost = false;   // pinned or not, getting out must uncover the other windows
         SetWindowPos(form.Handle, (IntPtr)1, 0, 0, 0, 0, 0x13);   // to the bottom, same size and place
         SetForegroundWindow(GetShellWindow());
     }
@@ -231,7 +232,20 @@ static class Desktop
         tip.SetToolTip(mute, "Mute Box");
         mute.Width = (int)(46 * scale);
         min.Width = max.Width = close.Width = (int)(46 * scale);
-        bar.Controls.Add(title); bar.Controls.Add(mute); bar.Controls.Add(min); bar.Controls.Add(max); bar.Controls.Add(close);
+        Button pin = null;
+        Action showPin = delegate
+        {
+            bool on = Extras.OnTop;
+            form.TopMost = on;
+            pin.Text = on ? "\uE840" : "\uE718";
+            pin.AccessibleName = on ? "Stop keeping on top" : "Keep on top";
+            tip.SetToolTip(pin, pin.AccessibleName);
+        };
+        pin = BarButton("\uE718", "Keep on top", Color.FromArgb(40, 40, 40), delegate { Extras.OnTop = !Extras.OnTop; showPin(); });
+        pin.Width = (int)(46 * scale);
+        showPin();
+        form.Activated += delegate { form.TopMost = Extras.OnTop; };   // Ctrl+Alt+Esc lowers it until you come back
+        bar.Controls.Add(title); bar.Controls.Add(pin); bar.Controls.Add(mute); bar.Controls.Add(min); bar.Controls.Add(max); bar.Controls.Add(close);
         form.BackColor = bar.BackColor;
         form.Padding = new Padding(BoxForm.Grip);
         form.ClientSize = new Size(1280 + 2 * BoxForm.Grip, 720 + height + 2 * BoxForm.Grip);
@@ -321,7 +335,7 @@ static class Desktop
         ((System.ComponentModel.ISupportInitialize)rdp).EndInit();
 
         AddBar(form, rdp);
-        bool closing = false, signedIn = false;
+        bool closing = false, signedIn = false, light = Extras.Light;
         DateTime recovered = DateTime.MinValue;   // last automatic reconnect
         // Once the window has stopped changing size, give the second desktop the same resolution.
         var fit = new System.Windows.Forms.Timer { Interval = 400 };
@@ -330,7 +344,7 @@ static class Desktop
         {
             fit.Stop();
             var size = new Size(rdp.Width & ~1, rdp.Height);
-            if (!signedIn || form.WindowState == FormWindowState.Minimized || size == sent) return;
+            if (light || !signedIn || form.WindowState == FormWindowState.Minimized || size == sent) return;
             try
             {
                 dynamic client = rdp.Ocx;
@@ -394,7 +408,7 @@ static class Desktop
                         }
                         try
                         {
-                            sent = new Size(rdp.Width & ~1, rdp.Height);
+                            sent = light ? new Size(1280, 720) : new Size(rdp.Width & ~1, rdp.Height);
                             client.DesktopWidth = sent.Width;
                             client.DesktopHeight = sent.Height;
                             Log(recover ? "reconnecting by itself" : "reconnecting");
