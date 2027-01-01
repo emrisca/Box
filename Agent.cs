@@ -596,6 +596,7 @@ class AgentHost
     public volatile bool Stopped;         // the user pressed Stop
     public volatile bool Paused;          // the user is using Box; until they hand it back
     public DateTime LastUsed;
+    public volatile string Doing = "";   // what the agent is at, for the mini player; never the text it types
     public event Action Finished;         // the agent said it is done
     public bool Silent = false;           // the test host: no chime on your desktop while tests run
     bool worked;                          // something was done since the last "done"
@@ -718,6 +719,7 @@ class AgentHost
         }
         Write(words.ToString());
         LastUsed = DateTime.Now; worked = true;
+        Doing = Describe(action, request);
         if (Asked != null) Asked();
         if (action == "resize_desktop") return Resized(request);
         var result = ToHands(request, action);
@@ -752,6 +754,24 @@ class AgentHost
                 return new Message { { "ok", true }, { "text", "The desktop is now " + seen + ". Screenshots and positions are " + Agent.Text(size, "shot") + ". Take a new screenshot before clicking." } };
         }
         return Agent.Error("The window was resized but the desktop is still " + seen + ". The user's Picture size setting may limit it.");
+    }
+
+    static string Describe(string action, Message request)
+    {
+        string note = Agent.Text(request, "note"), name = Agent.Text(request, "name");
+        if (note != "") return note;
+        switch (action)
+        {
+            case "click": return name == "" ? "Clicking" : "Clicking " + name;
+            case "type": return "Typing";
+            case "key": return "Pressing " + Agent.Text(request, "keys");
+            case "open": return "Opening " + Path.GetFileName(Agent.Text(request, "target").TrimEnd('/', '\\'));
+            case "scroll": return "Scrolling";
+            case "drag": return "Dragging";
+            case "wait_for": return "Waiting";
+            case "screenshot": case "read_screen": case "read_text": case "list_windows": return "Looking";
+            default: return "Working";
+        }
     }
 
     string typed = "";
@@ -804,9 +824,14 @@ class AgentHost
     // A half size picture for the mini view. It is yours, not the agent's: not logged, and no help to "changed".
     public byte[] Peek()
     {
-        if (!HasHands) return null;
-        var seen = ToHands(new Message { { "action", "screenshot" }, { "quiet", true }, { "small", true } }, "screenshot");
-        return seen.ContainsKey("png") ? Convert.FromBase64String(seen["png"].ToString()) : null;
+        // The picture is yours, so it never makes the agent queue behind it: skip this one if it is busy.
+        if (!HasHands || !Monitor.TryEnter(turn)) return null;
+        try
+        {
+            var seen = ToHands(new Message { { "action", "screenshot" }, { "quiet", true }, { "small", true } }, "screenshot");
+            return seen.ContainsKey("png") ? Convert.FromBase64String(seen["png"].ToString()) : null;
+        }
+        finally { Monitor.Exit(turn); }
     }
 
     // Show it once. Returns the steps when recording stops.

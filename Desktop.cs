@@ -391,7 +391,8 @@ static class Desktop
             }
             catch (Exception e) { Choose(form, "Teach", e.Message, "OK"); }
         };
-        MiniView mini = null;
+        MiniPlayer mini = null;
+        bool dismissed = false;   // closed with its X: stays away until Box has been back in sight
         var state = new Pill(scale, 128) { Quiet = true, Enabled = true };
         var stop = new Pill(scale, 62);
         stop.Click += delegate { host.Stopped = !host.Stopped; if (host.Stopped) host.Release(); };
@@ -403,7 +404,16 @@ static class Desktop
         {
             bool busy = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
             bool hidden = (form.IsParked || form.WindowState == FormWindowState.Minimized) && Extras.MiniView;
-            if (hidden && mini == null && form.IsParked) { mini = new MiniView(form, host.Peek); mini.Show(); }
+            if (!hidden) dismissed = false;
+            if (hidden && !dismissed && mini == null && form.IsParked)
+            {
+                mini = new MiniPlayer(form, host.Peek);
+                mini.Open = delegate { form.Activate(); };
+                mini.Take = delegate { host.Paused = !host.Paused; if (host.Paused) host.Release(); };
+                mini.Stop = delegate { host.Stopped = !host.Stopped; if (host.Stopped) host.Release(); };
+                mini.Dismiss = delegate { dismissed = true; mini.Close(); mini = null; };
+                mini.Show();
+            }
             else if (!hidden && mini != null) { mini.Close(); mini = null; }
             Color dim = Theme.Gdi(Theme.Now.Dim), fore = Theme.Gdi(Theme.Now.Fore), warn = BarUi.Warn;
             if (host.Stopped) state.Say("Agent stopped", warn, warn, false);
@@ -412,6 +422,14 @@ static class Desktop
             else if (busy) state.Say("Agent working", fore, Theme.Gdi(Theme.Now.Accent), false);
             else if (host.HasHands) state.Say("Agent ready", dim, Color.FromArgb(61, 220, 132), false);
             else state.Say("Agent not ready", dim, dim, false);
+            if (mini != null)
+            {
+                bool done = DateTime.Now - host.DoneAt < TimeSpan.FromSeconds(60) && !busy;
+                mini.Say(host.Stopped ? "Agent stopped" : host.Paused ? "You have control" : done ? (host.DoneFailed ? "Agent gave up" : "Agent finished")
+                        : busy ? host.Doing : host.HasHands ? "Agent ready" : "Agent not ready",
+                    host.Stopped || host.Paused || (done && host.DoneFailed) ? warn : busy ? Theme.Gdi(Theme.Now.Accent) : host.HasHands ? Color.FromArgb(61, 220, 132) : dim,
+                    host.Paused, host.Stopped, busy && !host.Stopped && !host.Paused);
+            }
             // In a narrow window the less important ones make way.
             int wide = (int)(form.ClientSize.Width / scale);
             state.Visible = wide >= 900; teach.Visible = wide >= 730 || host.Teaching;

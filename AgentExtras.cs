@@ -10,57 +10,6 @@ using System.Windows.Forms;
 using Wpf = System.Windows;
 using Controls = System.Windows.Controls;
 
-// A small picture of Box that stays on top while Box itself is out of sight. The picture comes from the helper
-// inside, once a second, because Windows does not repaint a window that is off the screen. Click it to bring Box back.
-class MiniView : Form
-{
-    public readonly Label Words;
-    readonly PictureBox picture;
-    readonly Timer timer = new Timer { Interval = 1000 };
-    volatile bool asking;
-
-    public MiniView(Form box, Func<byte[]> look)
-    {
-        float scale; using (var g = box.CreateGraphics()) scale = g.DpiX / 96;
-        int width = (int)(384 * scale), tall = (int)(216 * scale), label = (int)(24 * scale);
-        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
-        var work = Screen.PrimaryScreen.WorkingArea;
-        Bounds = new Rectangle(work.Right - width - 16, work.Bottom - tall - label - 16, width, tall + label);
-        BackColor = Theme.Gdi(Theme.Now.Bar);
-        picture = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Cursor = Cursors.Hand };
-        Words = new Label { Dock = DockStyle.Bottom, Height = label, ForeColor = Theme.Gdi(Theme.Now.Fore), Font = new Font("Segoe UI", 9), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand };
-        Controls.Add(picture); Controls.Add(Words);
-        Words.Click += delegate { box.Activate(); };
-        picture.Click += delegate { box.Activate(); };
-        timer.Tick += delegate
-        {
-            if (asking) return;
-            asking = true;
-            System.Threading.ThreadPool.QueueUserWorkItem(delegate
-            {
-                try
-                {
-                    var png = look();
-                    if (png != null && !IsDisposed)
-                        BeginInvoke(new Action(delegate
-                        {
-                            var old = picture.Image;
-                            picture.Image = Image.FromStream(new MemoryStream(png));
-                            if (old != null) old.Dispose();
-                        }));
-                }
-                catch (InvalidOperationException) { }   // closed while we were asking
-                finally { asking = false; }
-            });
-        };
-        timer.Start();
-        FormClosed += delegate { timer.Dispose(); };
-    }
-
-    protected override bool ShowWithoutActivation { get { return true; } }
-    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x8; return p; } }   // never takes focus, stays on top (TopMost would take it)
-}
-
 // Words that make a step worth asking about. This catches the obvious cases; it is not a security boundary.
 static class Risk
 {

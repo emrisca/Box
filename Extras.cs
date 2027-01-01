@@ -56,6 +56,7 @@ static class Extras
     public static bool AgentCursor { get { return Get("AgentCursor") != "0"; } set { Set("AgentCursor", value ? "" : "0"); } }   // on unless turned off
     public static bool AgentResize { get { return Get("AgentResize") == "1"; } set { Set("AgentResize", value ? "1" : ""); } }
     public static bool DoneSound { get { return Get("DoneSound") != "0"; } set { Set("DoneSound", value ? "" : "0"); } }   // on unless turned off
+    public static string MiniPlace { get { return Get("MiniPlace") ?? ""; } set { Set("MiniPlace", value); } }   // width, right, bottom
     public static bool AskSend { get { return Get("AskSend") != "0"; } set { Set("AskSend", value ? "" : "0"); } }      // on unless turned off
     public static bool AskFirst { get { return Get("AskFirst") != "0"; } set { Set("AskFirst", value ? "" : "0"); } }      // on unless turned off
     public static bool MiniView { get { return Get("MiniView") != "0"; } set { Set("MiniView", value ? "" : "0"); } }      // on unless turned off
