@@ -379,7 +379,7 @@ class AgentHost
         if (Asked != null) Asked();
         lock (turn)
         {
-            if (!HasHands) return Agent.Error("The helper inside Box is not connected. Ask the user to sign out of Box and start it again.");
+            if (!HasHands) return Agent.Error("The helper inside Box is not connected yet. It can take about a minute after Box signs in, so try again. If it stays like this, ask the user to sign out of Box and start it again.");
             try
             {
                 Agent.Send(hands, request);
