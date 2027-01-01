@@ -44,7 +44,7 @@ jobs:
           if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $version in Version.cs" }
           New-Item -ItemType Directory dist | Out-Null
           $zip = "dist\Box-$env:GITHUB_REF_NAME.zip"
-          Compress-Archive -Path Box.exe, README.md, LICENSE, screenshot.png, assets -DestinationPath $zip
+          Compress-Archive -Path Box.exe, README.md, LICENSE, THIRD-PARTY.md, screenshot.png, assets -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  $(Split-Path $zip -Leaf)`n" | Set-Content "$zip.sha256" -NoNewline
 

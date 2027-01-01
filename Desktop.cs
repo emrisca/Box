@@ -363,10 +363,10 @@ static class Desktop
         MiniView mini = null;
         var mark = new Button { Dock = DockStyle.Right, Width = (int)(190 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9) };
         mark.FlatAppearance.BorderSize = 0;
-        mark.Click += delegate { if (host.Paused) host.Paused = false; else host.Stopped = !host.Stopped; };
+        mark.Click += delegate { if (host.Paused) host.Paused = false; else { host.Stopped = !host.Stopped; if (host.Stopped) host.Release(); } };
         // Using Box yourself while an agent has acted in the last two minutes pauses it until you hand back.
         new TakeOver(form, delegate { return mark.Parent != null && mark.Parent.Visible && mark.Parent.Dock == DockStyle.Top ? mark.Parent.Height : 0; },
-            delegate { if (!host.Stopped && DateTime.Now - host.LastUsed < TimeSpan.FromMinutes(2)) host.Paused = true; });
+            delegate { if (!host.Stopped && !host.Paused && DateTime.Now - host.LastUsed < TimeSpan.FromMinutes(2)) { host.Paused = true; host.Release(); } });
         var look = new System.Windows.Forms.Timer { Interval = 500 };
         look.Tick += delegate
         {

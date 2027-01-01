@@ -72,6 +72,8 @@ static class Agent
         {
             if (!first) return;
             Native.SetProcessDPIAware();
+            Pointer.RestoreArrow();   // in case a previous helper was ended while the arrow was blank
+            AppDomain.CurrentDomain.ProcessExit += delegate { Pointer.RestoreArrow(); };
             var work = new Thread(Serve) { IsBackground = true };
             work.SetApartmentState(ApartmentState.STA);
             work.Start();
@@ -101,6 +103,7 @@ static class Agent
                 }
             }
             catch (Exception) { Thread.Sleep(1000); }
+            Pointer.Release();   // the Box window is gone
         }
     }
 
@@ -156,7 +159,8 @@ static class Agent
                 if (Text(m, "x") != "") at = new Point((int)(Number(m, "x") / Scale()), (int)(Number(m, "y") / Scale()));
                 using (Pointer.Aside()) return new Message { { "name", Desk.At(at, Text(m, "ref")) } };
             case "exists": return new Message { { "ok", System.IO.File.Exists(Environment.ExpandEnvironmentVariables(Text(m, "path"))) } };
-            case "record_start": Recorder.Start(Scale()); return done;
+            case "release": Pointer.Release(); return done;
+            case "record_start": Pointer.Release(); Recorder.Start(Scale()); return done;
             case "record_stop": return new Message { { "ok", true }, { "steps", Recorder.Stop() } };
             case "read_screen": return Desk.Read(Text(m, "window"), Text(m, "find"), Scale());
             case "list_windows": return Desk.List(Scale());
@@ -548,6 +552,12 @@ class AgentHost
     }
 
     public volatile bool Teaching;
+
+    // Hands the mouse back inside Box at once: called when you take over or stop the agent.
+    public void Release()
+    {
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate { if (HasHands) ToHands(new Message { { "action", "release" } }, "release"); });
+    }
 
     // A half size picture for the mini view. It is yours, not the agent's: not logged, and no help to "changed".
     public byte[] Peek()

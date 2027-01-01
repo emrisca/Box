@@ -43,7 +43,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 
 - **Ask before risky steps** (on): you get Allow or Deny before a delete, send, buy, install and the like. It goes by the button's name or the command, so it can miss things.
 - **Take over**: click or type in Box while an agent is working and it pauses until you click **You have it - hand back**. The title bar says when it is working; click that to stop it.
-- **Agent cursor** (on): an orange cursor glides to each target, outlines the control, ripples on clicks and says what it is doing, or why if the agent adds a note. It is left out of the pictures the agent sees.
+- **Agent cursor** (on): an orange pointer ([Lucide](THIRD-PARTY.md)) sweeps to each target, outlines the control, ripples on clicks and says what it is doing, or why if the agent adds a note. It is left out of the pictures the agent sees. While the agent is in control the ordinary arrow is hidden inside Box; click to take over and it comes back.
 - **Live mini view** (on): a small picture on top of your desktop while Box is minimized, updated every second.
 - **Replay pictures** (on) and **Replay timeline**: step through what it did. Actions also go into `agent.log` (typed text is left out).
 - **Commands and files** (off): run commands and read or write files directly. Under your own account it asks first. Turning it off does not stop an agent from typing into a terminal it can see.
