@@ -237,9 +237,16 @@ static class Agent
             case "wait_for":
                 if (Text(m, "color") != "" || Text(m, "seen") != "" || Text(m, "changed") == "True")
                 {
-                    Desk.WaitForPicture(m, Scale(), Seconds(m));
-                    if (Text(m, "screenshot") == "True") return Screenshot(m);
-                    return new Message { { "ok", true }, { "text", Text(m, "changed") == "True" ? "It changed." : Text(m, "gone") == "True" ? "It is gone." : "It is there." } };
+                    string hit = Desk.WaitForPicture(m, Scale(), Seconds(m));
+                    string told = Text(m, "changed") == "True" ? "It changed." : Text(m, "gone") == "True" ? "It is gone." : hit == "" ? "It is there." : "Seen: " + hit;
+                    // what the screen says now comes with it, so no second call is needed to look
+                    if (Text(m, "read") == "True" || (Text(m, "seen") != "" && Text(m, "read") != "False"))
+                    {
+                        var area = new Message(m); area.Remove("find");
+                        told += "\n" + Desk.ReadPicture(area, Scale())["text"];
+                    }
+                    if (Text(m, "screenshot") != "True") return new Message { { "ok", true }, { "text", told } };
+                    var picture = Screenshot(m); picture["text"] = told; return picture;
                 }
                 if (Text(m, "loaded") != "True" || Text(m, "window") + Text(m, "text") != "") Desk.WaitFor(Text(m, "window"), Text(m, "text"), Seconds(m), Text(m, "gone") == "True");
                 if (Text(m, "gone") == "True") return new Message { { "ok", true }, { "text", "It is gone. In front: " + Desk.FrontTitle() } };
@@ -430,7 +437,7 @@ static class Agent
             Tool("set_wallpaper", "Set the desktop background of the account Box uses. path: a picture file, or its web address.", "path:string"),
             Tool("download", "Download a web file to Downloads in one call, without a browser. It is not run. Programs and scripts need Commands and files.", "url:string name?:string"),
             Tool("apps", "Installed apps of the Box account. do: list (name filters), uninstall (a Store app or a winget id, for this account only) or install (a winget id or Store product id). Installing and removing asks the user.", "do:string name?:string"),
-            Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange, wait_for, settings, set_wallpaper or download) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
+            Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange, wait_for, read_picture, settings, set_wallpaper or download) and that tool's arguments. In a game, one call can click, wait_for seen and return the new text. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
             Tool("click", "Click a control by name (no read_screen needed; waits up to 5 seconds for it), by ref from read_screen, or a position (x and y). A name that is no control is looked for as visible text, so words in games and images can be clicked by name. button: left (default), right or middle. double: true for a double click. keys: held while clicking, such as ctrl or shift. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string name?:string window?:string ref?:string x?:integer y?:integer button?:string double?:boolean keys?:string screenshot?:boolean"),
             Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer note?:string screenshot?:boolean"),
             Tool("scroll", "Turn the mouse wheel over a control (name or ref) or at x,y. amount in notches, positive is up; with sideways: true, positive is right." + After, "name?:string window?:string ref?:string x?:integer y?:integer amount:integer sideways?:boolean note?:string screenshot?:boolean"),
@@ -438,7 +445,7 @@ static class Agent
             Tool("fill", "Fill in a whole form in one call. fields: objects with name (or ref) and text; each replaces what is in the field. submit: the name of a button to click afterwards.", "fields:array window?:string submit?:string screenshot?:boolean"),
             Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r." + After, "keys:string note?:string screenshot?:boolean"),
             Tool("open", "Open a program, file, folder or web address in Box. read: true also returns the text once it has loaded (find filters it), so a web page takes one call." + After, "target:string arguments?:string read?:boolean find?:string note?:string screenshot?:boolean"),
-            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. For games and pictures: seen waits for words visible on screen, color (#RRGGBB) for that colour at x,y, changed: true for anything to change in x,y,width,height. Up to 60 seconds.", "gone?:boolean loaded?:boolean window?:string text?:string seen?:string color?:string changed?:boolean x?:integer y?:integer width?:integer height?:integer seconds?:integer screenshot?:boolean"),
+            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. For games and pictures: seen waits for words visible on screen (several separated by |, whichever comes first) and returns the text there, color (#RRGGBB) for that colour at x,y, changed: true for anything to change in x,y,width,height. read: true returns the visible text after color or changed too. window or x,y,width,height limits where it looks. Up to 60 seconds.", "gone?:boolean loaded?:boolean window?:string text?:string seen?:string color?:string changed?:boolean read?:boolean x?:integer y?:integer width?:integer height?:integer seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore, move (with x, y, width, height) or end (force a frozen program to quit, losing unsaved work; asks the user)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
             Tool("arrange", "Tile windows: the pointer drags each into place. windows: ids or parts of titles, in order left to right, top to bottom. layout: grid (default; 4 windows make 2x2), columns or rows. note: shown beside the pointer.", "windows:strings layout?:string note?:string screenshot?:boolean"),
@@ -574,8 +581,8 @@ static class Agent
             var step = item as Message;
             n++;
             if (n > 40) return new Message { { "error", "at most 40 steps" }, { "text", said.ToString() } };
-            if (step == null || " click drag scroll type key open window arrange wait_for settings set_wallpaper download ".IndexOf(" " + Text(step, "action") + " ") < 0)
-                return new Message { { "error", "step " + n + " needs an action: click, drag, scroll, type, key, open, window, arrange, wait_for, settings, set_wallpaper or download" }, { "text", said.ToString() } };
+            if (step == null || " click drag scroll type key open window arrange wait_for read_picture settings set_wallpaper download ".IndexOf(" " + Text(step, "action") + " ") < 0)
+                return new Message { { "error", "step " + n + " needs an action: click, drag, scroll, type, key, open, window, arrange, wait_for, read_picture, settings, set_wallpaper or download" }, { "text", said.ToString() } };
             var one = new Message(step); one.Remove("screenshot"); one.Remove("brief");
             if (n < total) one["brief"] = true;
             var answer = Ask(one);

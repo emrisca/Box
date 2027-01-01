@@ -524,6 +524,8 @@ def game_words(a):
     expect("game", "started")
     said = a("wait_for", seen="Loading finished", seconds=10)
     assert not a.error, said
+    said = a("steps", steps=[{"action": "wait_for", "seen": "no such words|Quit to desktop", "window": "Box game", "seconds": 5}, {"action": "read_picture", "window": "Box game", "find": "Start"}])
+    assert "Seen: Quit to desktop" in said and "Loading finished" in said and "Start new game @" in said, said
     scale = float(os.environ["BENCH_SCALE"])
     corner = re.search(r"Box game \| (\d+),(\d+),(\d+),(\d+)", a("list_windows"))
     x, y, w, h = map(int, corner.groups())
@@ -711,7 +713,7 @@ def main(names):
             task(a)
             outcome = "ok"
         except Exception as e:  # a failure is a finding, not a reason to stop
-            outcome = "FAIL " + str(e)[:200]
+            outcome = "FAIL " + str(e)[:900]
         results.append((task.__name__, outcome, round(time.time() - begun, 1), a.calls, a.tokens))
         print("%-16s %6.1fs %3d calls %6d tokens  %s" % (task.__name__, results[-1][2], a.calls, a.tokens, outcome), flush=True)
         slowest = sorted(a.log, key=lambda r: -r[1])[:3]

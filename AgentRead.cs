@@ -109,7 +109,7 @@ static partial class Desk
     {
         using (var picture = new Bitmap(part.Width, part.Height, PixelFormat.Format32bppArgb))
         {
-            using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(part.Location, System.Drawing.Point.Empty, part.Size);
+            using (Pointer.Aside()) using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(part.Location, System.Drawing.Point.Empty, part.Size);
             var lines = Lines(picture);
             foreach (var line in lines)
             {
@@ -152,7 +152,7 @@ static partial class Desk
         var part = screen;
         if (Agent.Text(m, "window") != "")
         {
-            var w = new IntPtr(long.Parse(Agent.Text(m, "window")));
+            var w = Target(Agent.Text(m, "window"));
             if (!IsWindow(w)) throw new ArgumentException("no window has that id; use list_windows");
             part = Rectangle.Intersect(screen, Seen(w));
         }
@@ -164,7 +164,7 @@ static partial class Desk
         var said = new StringBuilder();
         using (var picture = new Bitmap(part.Width, part.Height, PixelFormat.Format32bppArgb))
         {
-            using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(part.Location, System.Drawing.Point.Empty, part.Size);
+            using (Pointer.Aside()) using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(part.Location, System.Drawing.Point.Empty, part.Size);
             foreach (var line in Lines(picture))
             {
                 if (wanted.Length > 0 && !Array.Exists(wanted, part1 => line.Text.IndexOf(part1.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)) continue;

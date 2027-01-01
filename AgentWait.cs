@@ -11,7 +11,7 @@ static partial class Desk
     {
         using (var one = new Bitmap(1, 1))
         {
-            using (var g = Graphics.FromImage(one)) g.CopyFromScreen(at, System.Drawing.Point.Empty, new Size(1, 1));
+            using (Pointer.Aside()) using (var g = Graphics.FromImage(one)) g.CopyFromScreen(at, System.Drawing.Point.Empty, new Size(1, 1));
             return one.GetPixel(0, 0);
         }
     }
@@ -19,10 +19,14 @@ static partial class Desk
     // Close enough: video and smooth edges are never exactly the colour asked for.
     public static bool Near(Color a, Color b) { return Math.Abs(a.R - b.R) <= 32 && Math.Abs(a.G - b.G) <= 32 && Math.Abs(a.B - b.B) <= 32; }
 
-    public static void WaitForPicture(Message m, double scale, int seconds)
+    // Returns the phrase that showed up, when words were waited for; several are separated by |.
+    public static string WaitForPicture(Message m, double scale, int seconds)
     {
         bool gone = Agent.Text(m, "gone") == "True", changed = Agent.Text(m, "changed") == "True";
-        string color = Agent.Text(m, "color"), words = Agent.Text(m, "seen");
+        string color = Agent.Text(m, "color");
+        var words = Agent.Text(m, "seen").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+        string found = "";
+        if (color == "" && !changed && words.Length == 0) throw new ArgumentException("give seen, color or changed");
         var screen = new Rectangle(System.Drawing.Point.Empty, Agent.Desktop_().Size);
         var part = screen;
         if (Agent.Text(m, "window") != "") part = Rectangle.Intersect(screen, Seen(Target(Agent.Text(m, "window"))));
@@ -44,9 +48,20 @@ static partial class Desk
             {
                 if (changed)
                 {
-                    using (var now = Grab(part)) if (!Difference(before, now).IsEmpty) return;
+                    using (var now = Grab(part)) if (!Difference(before, now).IsEmpty) return "";
                 }
-                else if ((color != "" ? Near(Pixel(at), wanted) : Spots(OnScreen(part), words).Count > 0) != gone) return;
+                else
+                {
+                    bool there;
+                    if (color != "") there = Near(Pixel(at), wanted);
+                    else
+                    {
+                        var lines = OnScreen(part);
+                        var hit = Array.Find(words, w => Spots(lines, w).Count > 0);
+                        there = hit != null; found = hit == null ? "" : hit.Trim();
+                    }
+                    if (there != gone) return found;
+                }
                 Thread.Sleep(changed || color != "" ? 100 : 400);
             }
             while (DateTime.Now < until);
@@ -58,7 +73,7 @@ static partial class Desk
     static Bitmap Grab(Rectangle part)
     {
         var picture = new Bitmap(part.Width, part.Height, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(part.Location, System.Drawing.Point.Empty, part.Size);
+        using (Pointer.Aside()) using (var g = Graphics.FromImage(picture)) g.CopyFromScreen(part.Location, System.Drawing.Point.Empty, part.Size);
         return picture;
     }
 }
