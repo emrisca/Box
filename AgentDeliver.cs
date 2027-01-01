@@ -6,6 +6,7 @@ using System.Media;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Automation;
 using System.Windows.Forms;
 using Message = System.Collections.Generic.Dictionary<string, object>;
@@ -51,6 +52,8 @@ static partial class Desk
                 if (found.Length > text.Length) text = found;
             }
             if (text == "") return new Message { { "ok", true }, { "text", said + "No document text here. Use read_screen or screenshot." } };
+            // Icons come through as placeholder characters, and rows of them as bare separators.
+            text = Regex.Replace(text.Replace("\uFFFC", "").Replace("\u200B", "").Replace("\u2060", "").Replace("\r\n", "\n"), "^[ \t/#\u2022]*(\n|$)", "", RegexOptions.Multiline);
             if (find != "") text = Lines(text, find);
             offset = Math.Max(0, Math.Min(offset, text.Length));
             int take = Math.Min(Page, text.Length - offset);
