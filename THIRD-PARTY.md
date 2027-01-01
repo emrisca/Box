@@ -48,4 +48,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-The agent's done chime (`assets/done.wav`) is [success chime](https://mildlyuseless.com/res/ui-success-chime) from Mildly Useless, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), made 6 dB quieter.
+The agent's done chime (`assets/done.wav`, made by `assets/done.py`) follows the notes of Hermes Desktop's default completion sound, "Two-note comfort" (MIT licence, Nous Research).

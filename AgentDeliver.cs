@@ -104,7 +104,7 @@ static class Deliver
         return path;
     }
 
-    // The chime: "success chime" from Mildly Useless, CC0 (THIRD-PARTY.md). Played on your desktop, not inside Box.
+    // The chime: two soft notes (assets/done.py). Played on your desktop, not inside Box.
     public static void Chime()
     {
         var sound = Assembly.GetExecutingAssembly().GetManifestResourceStream("done.wav");
