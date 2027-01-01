@@ -285,7 +285,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
+                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
             });
         };
 
@@ -375,7 +375,7 @@ class Home
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
         bool agent = Extras.AgentMode, others = Account.ForOthers;
-        string now = "" + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
+        string now = "" + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -489,6 +489,9 @@ class Home
         Section("Permissions");
         Row("Ask before risky steps", "Asks you before an agent deletes, sends, buys, installs and the like. It can miss some.", ask, ask ? "Turn off" : "Turn on", false,
             delegate { Extras.AskFirst = !ask; drawn = ""; Refresh(); });
+        bool send = Extras.AskSend;
+        Row("Ask before sending messages", "Asks you before an agent presses Enter in a message, reply or comment box.", send, send ? "Turn off" : "Turn on", false,
+            delegate { Extras.AskSend = !send; drawn = ""; Refresh(); });
         bool shell = Extras.ShellAllowed;
         Row("Commands and files", chosen == null ? "Lets an agent run commands and read or write your files directly."
                 : "Lets an agent run commands and read or write " + chosen + "'s files directly.", shell, shell ? "Turn off" : "Turn on", false, delegate

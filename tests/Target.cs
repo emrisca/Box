@@ -88,6 +88,14 @@ static class Target
         var scroller = At(form, new Panel { AutoScroll = true, BorderStyle = BorderStyle.FixedSingle }, 690, 370, 190, 110, null);
         for (int i = 1; i <= 20; i++) { int n = i; var b = At(scroller, new Button(), 10, (i - 1) * 36, 140, 32, "Row " + i); b.Click += delegate { Set("row", n); }; }
 
+        var sent = At(form, new ListBox { AccessibleName = "Sent" }, 360, 500, 300, 90, null);
+        var message = At(form, new TextBox { AccessibleName = "Message #test" }, 20, 520, 300, 28, "");
+        message.KeyDown += delegate(object s, KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Enter || message.Text == "") return;
+            e.SuppressKeyPress = true; sent.Items.Add(message.Text); Set("sent", message.Text); message.Text = "";
+        };
+
         form.Shown += delegate { Set("ready", "yes"); form.Activate(); };
         Application.Run(form);
     }

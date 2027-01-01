@@ -133,6 +133,10 @@ static class Agent
     // The agent's own note if it gave one, so you can see why as well as what.
     static string Caption(Message m, string otherwise) { return Text(m, "note") != "" ? Text(m, "note") : otherwise; }
 
+    static System.Collections.Generic.List<string> lastWords;
+    static long lastFront;
+    static DateTime lastRead;
+
     // Actions that change something answer with what changed; a picture only if screenshot is true.
     static Message Do(Message m)
     {
@@ -141,6 +145,11 @@ static class Agent
         Pointer.Brisk = Text(m, "brief") == "True";
         if (" click drag scroll type key open window arrange ".IndexOf(" " + action + " ") < 0) return Act(m);
         var before = Desk.Look();
+        // What was written on the front window, to report what is new. Not in the middle of a batch, except around Enter.
+        bool tell = " click type key ".IndexOf(" " + action + " ") >= 0 && (Text(m, "brief") != "True" || action == "key");
+        // The last reading is the "before" of the next action, which saves reading the window twice.
+        var wordsBefore = !tell ? null : lastWords != null && lastFront == before.Front && (DateTime.Now - lastRead).TotalSeconds < 20 ? lastWords : Desk.Words();
+        lastWords = null;
         var answer = Act(m);
         if (answer.ContainsKey("error")) return answer;
         string nothing = action == "open" ? Desk.Opened(before, Text(m, "target")) : null;
@@ -150,6 +159,13 @@ static class Agent
         var changes = Desk.Changes(before, Desk.Look(), Scale());
         if (nothing != null) changes["text"] = nothing + "\n" + changes["text"];
         if (action == "arrange") changes["text"] = answer["text"];
+        var after = tell ? Desk.Look() : null;
+        if (tell && after.Front == before.Front)
+        {
+            lastWords = Desk.Words(); lastFront = after.Front; lastRead = DateTime.Now;
+            string fresh = Desk.NewWords(wordsBefore, lastWords);
+            if (fresh != "") changes["text"] = changes["text"].ToString().Replace(" No window or focus change; take a screenshot if you need to see the result.", "") + fresh;
+        }
         if (Text(m, "screenshot") != "True") return changes;
         var picture = Screenshot(m);
         picture["text"] = changes["text"];
@@ -164,18 +180,23 @@ static class Agent
         {
             case "screenshot": return Screenshot(m);
             case "describe":
+                if (Text(m, "name") != "") m["ref"] = Desk.Named(Text(m, "name"), Text(m, "window"), Scale());
                 Point? at = null;
                 if (Text(m, "x") != "") at = new Point((int)(Number(m, "x") / Scale()), (int)(Number(m, "y") / Scale()));
                 using (at == null ? null : Pointer.Aside()) return new Message { { "name", Desk.At(at, Text(m, "ref")) } };
             case "exists": return new Message { { "ok", System.IO.File.Exists(Environment.ExpandEnvironmentVariables(Text(m, "path"))) } };
             case "release": Pointer.Release(); return done;
+            case "ready": return new Message { { "ready", Desk.Ready() } };
             case "size":
                 var now = Desktop_();
                 return new Message { { "width", now.Width }, { "height", now.Height }, { "shot", (int)Math.Round(now.Width * Scale()) + "x" + (int)Math.Round(now.Height * Scale()) } };
             case "record_start": Pointer.Release(); Recorder.Start(Scale()); return done;
             case "record_stop": return new Message { { "ok", true }, { "steps", Recorder.Stop() } };
             case "read_screen": return Desk.Read(Text(m, "window"), Text(m, "find"), Scale());
-            case "list_windows": return Desk.List(Scale());
+            case "list_windows":
+                var listed = Desk.List(Scale());
+                if (!Desk.Ready()) listed["text"] += "Box is still settling after sign in: Quiet start is closing startup programs.\n";
+                return listed;
             case "window": Desk.Window(m, Scale()); return done;
             case "arrange": return Desk.Arrange(m, Scale());
             case "wait_for":
@@ -187,6 +208,7 @@ static class Agent
             case "read_file": return Desk.ReadFile(Text(m, "path"), Text(m, "offset") == "" ? 0 : Number(m, "offset"));
             case "write_file": Desk.WriteFile(Text(m, "path"), Text(m, "content"), Text(m, "append") == "True"); return done;
             case "click":
+                if (Text(m, "name") != "") m["ref"] = Desk.Named(Text(m, "name"), Text(m, "window"), Scale());
                 Move(m, "x", "y");
                 string button = Text(m, "button");
                 int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
@@ -339,13 +361,13 @@ static class Agent
             Tool("screenshot", "See the Box desktop (about 1200 tokens). small: half size. changed: only what changed since the last picture. x,y,width,height: just that part. Positions for the other tools are pixels of the full picture.", "small?:boolean changed?:boolean x?:integer y?:integer width?:integer height?:integer"),
             Tool("read_screen", "List the controls in the front window by name, each with a ref for click. Cheaper than a screenshot. window: an id from list_windows, taskbar or desktop. find: only controls containing this text.", "window?:string find?:string"),
             Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange or wait_for) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
-            Tool("click", "Click a control (ref from read_screen) or a position (x and y). button: left (default), right or middle. double: true for a double click. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string ref?:string x?:integer y?:integer button?:string double?:boolean screenshot?:boolean"),
+            Tool("click", "Click a control by name (no read_screen needed; waits up to 5 seconds for it), by ref from read_screen, or a position (x and y). button: left (default), right or middle. double: true for a double click. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string name?:string window?:string ref?:string x?:integer y?:integer button?:string double?:boolean screenshot?:boolean"),
             Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer note?:string screenshot?:boolean"),
             Tool("scroll", "Turn the mouse wheel at x,y. amount in notches, positive is up." + After, "x:integer y:integer amount:integer note?:string screenshot?:boolean"),
             Tool("type", "Type text into whatever has focus in Box." + After, "text:string note?:string screenshot?:boolean"),
             Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r." + After, "keys:string note?:string screenshot?:boolean"),
             Tool("open", "Open a program, file, folder or web address in Box." + After, "target:string arguments?:string note?:string screenshot?:boolean"),
-            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). With neither, just wait. Up to 60 seconds.", "window?:string text?:string seconds?:integer screenshot?:boolean"),
+            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). Prefer this to guessing a number of seconds: it returns as soon as the thing is there. Up to 60 seconds.", "window?:string text?:string seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore or move (with x, y, width, height)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
             Tool("arrange", "Tile windows: the pointer drags each into place. windows: ids or parts of titles, in order left to right, top to bottom. layout: grid (default; 4 windows make 2x2), columns or rows. note: shown beside the pointer.", "windows:strings layout?:string note?:string screenshot?:boolean"),
@@ -390,18 +412,32 @@ static class Agent
         catch (Exception e) { return Error(e.Message); }
     }
 
+    // Just after sign in, waits for Quiet start to finish, then shows the screen as it is now.
+    static Message Settled(Message look, Message answer)
+    {
+        bool waited = false;
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 100; Thread.Sleep(2000))
+        {
+            var state = Ask(new Message { { "action", "ready" } });
+            if (state.ContainsKey("error") || Text(state, "ready") != "False") break;
+            waited = true;
+        }
+        return waited ? Ask(look) : answer;
+    }
+
     static Message StartBox()
     {
         if (!Extras.AgentMode) return Error("Agent mode is off. Ask the user to turn it on in Box.");
         var look = new Message { { "action", "screenshot" } };
         var answer = Ask(look);
-        if (!answer.ContainsKey("error")) return answer;
+        if (!answer.ContainsKey("error")) return Settled(look, answer);
         if (!Extras.AgentStart) return Error("The user has not allowed agents to start Box. Ask them to click Start Box.");
         using (Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "open") { UseShellExecute = true })) { }
         for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 100; Thread.Sleep(3000))
         {
             answer = Ask(look);
-            if (!answer.ContainsKey("error") || answer["error"].ToString().StartsWith("The user")) return answer;
+            if (!answer.ContainsKey("error")) return Settled(look, answer);
+            if (answer["error"].ToString().StartsWith("The user")) return answer;
         }
         return Error("Box did not become ready. It may be waiting for the user to sign in. " + answer["error"]);
     }
@@ -544,7 +580,9 @@ class AgentHost
             return Agent.Error("Commands and files are off. Only the user can turn them on, in Box's Agent tab.");
         }
         if (Recorder.Recording || Teaching) return Agent.Error("The user is recording a task. Wait until they finish.");
+        if (action == "type") typed = Agent.Text(request, "text");
         string risk = Confirm != null && Extras.AskFirst ? Risky(action, request) : null;
+        if (risk == null && Confirm != null && Extras.AskSend) risk = Sending(action, request);
         if (risk != null)
         {
             Write("asking you about: " + risk);
@@ -590,6 +628,20 @@ class AgentHost
         return Agent.Error("The window was resized but the desktop is still " + seen + ". The user's Picture size setting may limit it.");
     }
 
+    string typed = "";
+
+    // Enter in a message, reply or comment box sends it: ask first. Null if this step sends nothing.
+    string Sending(string action, Message request)
+    {
+        bool enter = (action == "key" && Agent.Text(request, "keys").ToLowerInvariant().EndsWith("enter") && !Agent.Text(request, "keys").ToLowerInvariant().StartsWith("shift"))
+            || (action == "type" && Agent.Text(request, "text").Contains("\n"));
+        if (!enter) return null;
+        string box = Agent.Text(ToHands(new Message { { "action", "describe" } }, "describe"), "name");
+        if (!Risk.MessageBox(box)) return null;
+        string words = typed.Length > 200 ? typed.Substring(0, 200) + "..." : typed;
+        return "Send a message from " + box + (words == "" ? "" : "\n\nLast typed: " + words);
+    }
+
     // Null if the step is harmless, otherwise what to ask the user.
     string Risky(string action, Message request)
     {
@@ -603,7 +655,7 @@ class AgentHost
         if (keys.EndsWith("delete")) return "Press " + keys + " on " + Agent.Text(ToHands(new Message { { "action", "describe" } }, "describe"), "name");
         if (action != "click" && keys != "enter" && keys != "space") return null;
         var ask = new Message { { "action", "describe" } };
-        if (action == "click") foreach (string k in new[] { "x", "y", "ref" }) if (request.ContainsKey(k)) ask[k] = request[k];
+        if (action == "click") foreach (string k in new[] { "x", "y", "ref", "name", "window" }) if (request.ContainsKey(k)) ask[k] = request[k];
         string name = Agent.Text(ToHands(ask, "describe"), "name");
         return Risk.Control(name) ? (action == "click" ? "Click " : "Press " + keys + " on ") + name : null;
     }

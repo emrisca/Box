@@ -67,6 +67,15 @@ static class Risk
     static readonly Regex Words = new Regex(@"\b(delete|remove|erase|format|send|buy|pay|purchase|order|checkout|transfer|submit|post|publish|uninstall|install|sign out|log out|reset|don't save|discard)\b", RegexOptions.IgnoreCase);
     static readonly Regex Commands = new Regex(@"(^|[\s;|&(])(rm|del|erase|rmdir|rd|format|shutdown|diskpart|remove-item|ri|clear-content|stop-computer|restart-computer|remove-\w+|reg\s+delete)(\s|$)", RegexOptions.IgnoreCase);
 
+    static readonly Regex Messaging = new Regex(@"\b(message|reply|comment|compose|chat|tweet|post|what's happening)\b", RegexOptions.IgnoreCase);
+
+    // A box whose Enter sends what is in it, going by its name.
+    public static bool MessageBox(string described)
+    {
+        var box = Regex.Match(described ?? "", "^(edit|combobox|document|group) \"(.*?)\"");
+        return box.Success && Messaging.IsMatch(box.Groups[2].Value);
+    }
+
     // Only the control's kind and name count, not what is typed in it.
     public static bool Control(string described)
     {

@@ -111,6 +111,9 @@ static class Quiet
         Watch(Picked, Extras.Opens, TimeSpan.FromMinutes(3));
     }
 
+    public const string Done = "Local\\Box.quiet.done";   // exists once the startup programs have been dealt with
+    static EventWaitHandle done;
+
     static readonly List<EventWaitHandle> wanted = new List<EventWaitHandle>();
     static string Mark(string path) { return "Local\\Box.wanted." + Path.GetFileNameWithoutExtension(path).ToLowerInvariant(); }
 
@@ -155,6 +158,13 @@ static class Quiet
                 catch (System.ComponentModel.Win32Exception) { }   // runs as administrator, or just ended
                 catch (InvalidOperationException) { }
                 finally { p.Dispose(); }
+            }
+            // Settled: startup has had half a minute, and nothing seen is still inside its closing time.
+            if (done == null && DateTime.Now - started > TimeSpan.FromSeconds(30))
+            {
+                bool busy = false;
+                foreach (var seen in first.Values) if (DateTime.Now - seen < TimeSpan.FromSeconds(20)) busy = true;
+                if (!busy) done = new EventWaitHandle(true, EventResetMode.ManualReset, Done);
             }
             Thread.Sleep(500);
         }

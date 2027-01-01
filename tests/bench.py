@@ -335,7 +335,36 @@ def already_open(a):
     assert time.time() - begun < 5, "took %.1fs" % (time.time() - begun)
 
 
-TASKS = [already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+def by_name(a):
+    """Click by name with no read first, including something that appears a moment later."""
+    a("click", name="Save")
+    expect("saves", "1")
+    a("click", name="Load report")
+    a("click", name="Report ready")
+    expect("report", "opened")
+    said = a("click", name="a")
+    assert a.error and "controls match" in said, said
+
+
+def sends_ask_first(a):
+    """Enter in a message box asks; a denied message is not sent; what appears is reported."""
+    asked = os.path.join(HERE, "dev", "asked.txt")
+    if os.path.exists(asked):
+        os.remove(asked)
+    a("click", name="Message #test")
+    said = a("steps", steps=[{"action": "type", "text": "hello from bench"}, {"action": "key", "keys": "enter"}])
+    expect("sent", "hello from bench")
+    assert "New on screen" in said and "hello from bench" in said, said
+    if "--dev" in sys.argv:
+        a("type", text="deny me")
+        a("key", keys="enter")
+        assert a.error, "the denied message went through"
+        expect("sent", "hello from bench")
+        with open(asked, encoding="utf-8-sig") as f:
+            assert "hello from bench" in f.read(), "was not asked"
+
+
+TASKS = [by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 

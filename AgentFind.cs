@@ -1,0 +1,113 @@
+// Clicking by name, saying what new text appeared, and knowing when sign in has settled.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Automation;
+
+static partial class Desk
+{
+    // ------------------------------------------------------------ click by name
+    // The ref of the one control with this name. An exact name wins over one that only contains it. Waits a few
+    // seconds, so a page that is still loading needs no wait of its own.
+    public static string Named(string name, string window, double scale)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            var exact = new List<string[]>(); var partly = new List<string[]>();
+            var read = Read(window, name, scale)["text"].ToString();
+            foreach (Match line in Regex.Matches(read, "^(e\\d+) (\\w+) \"(.*?)\"(?: \\[.*?\\])?( \\(disabled\\))? @ (\\d+),(\\d+)", RegexOptions.Multiline))
+            {
+                var found = new[] { line.Groups[1].Value, line.Groups[2].Value, line.Groups[3].Value, line.Groups[5].Value, line.Groups[6].Value };
+                if (found[2].Equals(name, StringComparison.OrdinalIgnoreCase)) exact.Add(found);
+                else if (found[2].IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) partly.Add(found);
+            }
+            var matches = exact.Count > 0 ? exact : partly;
+            // Things you can act on come before plain labels.
+            var usable = matches.FindAll(m => " text group image pane window document titlebar ".IndexOf(" " + m[1] + " ") < 0);
+            if (usable.Count > 0) matches = usable;
+            // The same spot listed twice (a list item and the link inside it) is one thing.
+            var one = new List<string[]>();
+            foreach (var m in matches)
+                if (!one.Exists(o => Math.Abs(int.Parse(o[3]) - int.Parse(m[3])) < 8 && Math.Abs(int.Parse(o[4]) - int.Parse(m[4])) < 8)) one.Add(m);
+            if (one.Count == 1) return one[0][0];
+            if (one.Count > 1)
+            {
+                var said = new StringBuilder(one.Count + " controls match \"" + name + "\"; click one by ref:");
+                for (int i = 0; i < one.Count && i < 8; i++) said.Append('\n').Append(one[i][0]).Append(' ').Append(one[i][1]).Append(" \"").Append(one[i][2]).Append("\" @ ").Append(one[i][3]).Append(',').Append(one[i][4]);
+                throw new ArgumentException(said.ToString());
+            }
+            if (clock.Elapsed.TotalSeconds > 5) throw new ArgumentException("nothing on screen is called \"" + name + "\"");
+            Thread.Sleep(300);
+        }
+    }
+
+    // ------------------------------------------------------------ what new text appeared
+    // The names shown in the front window. Password fields are left out.
+    public static List<string> Words()
+    {
+        var handle = GetForegroundWindow();
+        if (handle == IntPtr.Zero) return new List<string>();
+        try
+        {
+            return Apart(delegate
+            {
+                var keep = new CacheRequest();
+                keep.Add(AutomationElement.NameProperty); keep.Add(AutomationElement.IsPasswordProperty);
+                keep.Add(AutomationElement.NativeWindowHandleProperty); keep.Add(AutomationElement.ClassNameProperty);
+                var words = new List<string>();
+                AutomationElementCollection all;
+                using (keep.Activate())
+                    all = AutomationElement.FromHandle(handle).FindAll(TreeScope.Descendants,
+                        new AndCondition(Automation.ControlViewCondition, new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
+                foreach (AutomationElement e in all)
+                {
+                    if (IsSecret(e)) continue;
+                    var name = (e.Cached.Name ?? "").Trim();
+                    if (name.Length > 1) words.Add(name);
+                }
+                return words;
+            });
+        }
+        catch (Exception) { return new List<string>(); }   // the window went away while it was read
+    }
+
+    public static string NewWords(List<string> before, List<string> after)
+    {
+        var had = new Dictionary<string, int>();
+        foreach (var w in before) { int n; had.TryGetValue(w, out n); had[w] = n + 1; }
+        var fresh = new List<string>();
+        foreach (var w in after)
+        {
+            int n;
+            if (had.TryGetValue(w, out n) && n > 0) had[w] = n - 1;
+            else if (!fresh.Contains(w)) fresh.Add(w);
+        }
+        if (fresh.Count == 0) return "";
+        var longest = new List<string>(fresh);
+        longest.Sort((a, b) => b.Length - a.Length);
+        if (longest.Count > 6) longest.RemoveRange(6, longest.Count - 6);
+        var said = new StringBuilder("\nNew on screen:");
+        foreach (var w in fresh) if (longest.Contains(w)) said.Append("\n  ").Append(Short(w));
+        if (fresh.Count > 6) said.Append("\n  (and ").Append(fresh.Count - 6).Append(" more)");
+        return said.ToString();
+    }
+
+    // ------------------------------------------------------------ ready after sign in
+    // False while Quiet start is still closing startup programs.
+    public static bool Ready()
+    {
+        if (Quiet.Picked.Count == 0) return true;
+        EventWaitHandle done;
+        if (EventWaitHandle.TryOpenExisting(Quiet.Done, out done)) { done.Dispose(); return true; }
+        int session = Process.GetCurrentProcess().SessionId;
+        foreach (var p in Process.GetProcessesByName("explorer"))
+            using (p)
+                try { if (p.SessionId == session) return (DateTime.Now - p.StartTime).TotalSeconds > 90; }
+                catch (Exception) { }
+        return true;
+    }
+}

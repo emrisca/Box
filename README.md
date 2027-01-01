@@ -34,6 +34,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 **What an agent can do**
 
 - Read the screen as named buttons and fields (not every app exposes them), click, type, manage windows and wait for things.
+- Click a control by its name, and hear what new text appeared after a click or key press.
 - Tile windows: the pointer picks each up by its title bar and drags it into a grid, columns or rows.
 - Say when a program it opened shows no window, for example because it is already running on your desktop.
 - Make the Box desktop bigger when programs will not fit, if you turn on **Let agents resize Box** (off).
@@ -45,6 +46,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 **Your side**
 
 - **Ask before risky steps** (on): you get Allow or Deny before a delete, send, buy, install and the like. It goes by the button's name or the command, so it can miss things.
+- **Ask before sending messages** (on): you get Allow or Deny before it presses Enter in a box named for messages, replies or comments. It goes by the box's name, so it can miss some.
 - **Take over**: the button in Box's title bar pauses the agent until you click **Hand back**. Clicking or typing in Box does not pause it, and does reach the programs there. The title bar also says when it is working; click that to stop it.
 - **Agent cursor** (on): an orange pointer ([Lucide](THIRD-PARTY.md)) sweeps to each target, outlines the control, ripples on clicks and says what it is doing, or why if the agent adds a note. It is left out of the pictures the agent sees. While the agent is in control the ordinary arrow is hidden inside Box; click **Take over** and it comes back.
 - **Live mini view** (on): a small picture on top of your desktop while Box is minimized, updated every second.
