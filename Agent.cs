@@ -225,7 +225,9 @@ static class Agent
             case "scroll":
                 Move(m, "x", "y"); Mouse(0x800, Number(m, "amount") * 120);   // positive is up
                 return done;
-            case "type": Pointer.Say(Caption(m, "Typing")); Type(Text(m, "text")); return done;
+            case "type": Pointer.Say(Caption(m, "Typing")); var words = Text(m, "text");
+                var line = words.TrimEnd('\r', '\n');   // check the box before Enter sends it on its way
+                Type(line); Desk.Landed(line); Type(words.Substring(line.Length)); return done;
             case "key": Pointer.Say(Caption(m, "Pressing " + Text(m, "keys"))); Chord(Text(m, "keys")); return done;
             case "open":
                 Pointer.Say(Caption(m, "Opening " + Text(m, "target")));

@@ -45,6 +45,38 @@ static partial class Desk
         }
     }
 
+    // Some boxes (file names, address bars with suggestions) take typed text in slowly. Waits until the field in
+    // focus stops changing, so the next step does not act on half of it. Password fields are not read.
+    public static void Landed(string typed)
+    {
+        try
+        {
+            Apart(delegate
+            {
+                var field = AutomationElement.FocusedElement;
+                object pattern;
+                if (field == null || field.Current.IsPassword || !field.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) return false;
+                var clock = Stopwatch.StartNew();
+                string last = ((ValuePattern)pattern).Current.Value;
+                int same = 0;
+                while (same < 2 && clock.ElapsedMilliseconds < 2500)
+                {
+                    Thread.Sleep(60);
+                    string now = ((ValuePattern)pattern).Current.Value;
+                    same = now == last ? same + 1 : 0;
+                    last = now;
+                }
+                // Autocomplete can swallow characters. A plain one-line box that came out wrong is written directly.
+                var value = (ValuePattern)pattern;
+                if (typed.Length >= 8 && typed.IndexOfAny(new[] { '\n', '\t' }) < 0 && field.Current.ControlType == ControlType.Edit && !value.Current.IsReadOnly
+                    && last.StartsWith(typed.Substring(0, 3), StringComparison.Ordinal) && last.IndexOf(typed, StringComparison.Ordinal) < 0)
+                    value.SetValue(typed);
+                return true;
+            });
+        }
+        catch (Exception) { }   // the field went away, as after Enter
+    }
+
     // ------------------------------------------------------------ what new text appeared
     // The names shown in the front window. Password fields are left out.
     public static List<string> Words()
