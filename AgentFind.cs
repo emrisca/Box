@@ -87,6 +87,8 @@ static partial class Desk
             else if (!fresh.Contains(w)) fresh.Add(w);
         }
         if (fresh.Count == 0) return "";
+        // A new page or channel: listing it all would cost more than it tells.
+        if (fresh.Count > 15) return "\nMuch of the window changed (" + fresh.Count + " new items); read_text or read_screen shows it.";
         var longest = new List<string>(fresh);
         longest.Sort((a, b) => b.Length - a.Length);
         if (longest.Count > 6) longest.RemoveRange(6, longest.Count - 6);

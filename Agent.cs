@@ -186,6 +186,7 @@ static class Agent
                 using (at == null ? null : Pointer.Aside()) return new Message { { "name", Desk.At(at, Text(m, "ref")) } };
             case "exists": return new Message { { "ok", System.IO.File.Exists(Environment.ExpandEnvironmentVariables(Text(m, "path"))) } };
             case "release": Pointer.Release(); return done;
+            case "read_text": return Desk.ReadText(Text(m, "window"), Text(m, "find"), Text(m, "offset") == "" ? 0 : Number(m, "offset"), Text(m, "links") == "True");
             case "ready": return new Message { { "ready", Desk.Ready() } };
             case "size":
                 var now = Desktop_();
@@ -344,7 +345,7 @@ static class Agent
             if (method == "initialize")
                 reply["result"] = new Message { { "protocolVersion", details == null || Text(details, "protocolVersion") == "" ? "2025-06-18" : Text(details, "protocolVersion") },
                     { "capabilities", new Message { { "tools", new Message() } } }, { "serverInfo", new Message { { "name", "box" }, { "version", "1" } } },
-                    { "instructions", "Box is a second Windows desktop with its own mouse and keyboard. Prefer read_screen and click by ref; use screenshot when controls are not readable. Positions are pixels in the screenshot. If Box is not available, try start_box. If the user takes over or stops you, wait and do not work around it." } };
+                    { "instructions", "Box is a second Windows desktop with its own mouse and keyboard. Prefer read_screen and click by ref; use screenshot when controls are not readable. Positions are pixels in the screenshot. If Box is not available, try start_box. If the user takes over or stops you, wait and do not work around it. When the task is finished, call done." } };
             else if (method == "ping") reply["result"] = new Message();
             else if (method == "tools/list") reply["result"] = new Message { { "tools", Tools() } };
             else if (method == "tools/call" && details != null) reply["result"] = Call(Text(details, "name"), details.ContainsKey("arguments") ? details["arguments"] as Message : null);
@@ -360,6 +361,9 @@ static class Agent
         {
             Tool("screenshot", "See the Box desktop (about 1200 tokens). small: half size. changed: only what changed since the last picture. x,y,width,height: just that part. Positions for the other tools are pixels of the full picture.", "small?:boolean changed?:boolean x?:integer y?:integer width?:integer height?:integer"),
             Tool("read_screen", "List the controls in the front window by name, each with a ref for click. Cheaper than a screenshot. window: an id from list_windows, taskbar or desktop. find: only controls containing this text.", "window?:string find?:string"),
+            Tool("read_text", "The whole text of the page or document in a window, including what is scrolled out of sight: use it to read web pages. find: only lines containing this. links: true lists the links with their addresses instead. offset continues a long page.", "window?:string find?:string links?:boolean offset?:integer"),
+            Tool("write_result", "Save a text file for the user (.txt, .md, .csv or .json) in the drop box's out folder. Needs no permission. append: true adds to it.", "name:string text:string append?:boolean"),
+            Tool("done", "Call once when the task you were given is finished: the user hears a chime and sees your message. failed: true if you could not finish it.", "message?:string failed?:boolean"),
             Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange or wait_for) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
             Tool("click", "Click a control by name (no read_screen needed; waits up to 5 seconds for it), by ref from read_screen, or a position (x and y). button: left (default), right or middle. double: true for a double click. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string name?:string window?:string ref?:string x?:integer y?:integer button?:string double?:boolean screenshot?:boolean"),
             Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer note?:string screenshot?:boolean"),
@@ -500,6 +504,9 @@ class AgentHost
     public volatile bool Stopped;         // the user pressed Stop
     public volatile bool Paused;          // the user is using Box; until they hand it back
     public DateTime LastUsed;
+    public event Action Finished;         // the agent said it is done
+    public DateTime DoneAt;
+    public bool DoneFailed;
     public Func<string, bool> Confirm;    // asks the user about a risky step, on their desktop
     public Func<Message, Size> Resize;    // changes the size of the Box window; answers with the desktop size it will have
     public event Action Asked;            // a request arrived
@@ -570,8 +577,23 @@ class AgentHost
         var words = new StringBuilder();
         string action = Agent.Text(request, "action");
         foreach (var pair in request)
-            words.Append(pair.Key == "content" || (pair.Key == "text" && action == "type")
+            words.Append(pair.Key == "content" || (pair.Key == "text" && (action == "type" || action == "write_result"))
                 ? pair.Key + "=(" + ("" + pair.Value).Length + " characters) " : pair.Key + "=" + pair.Value + " ");
+        if (action == "done")
+        {
+            Write(words.ToString());
+            DoneAt = DateTime.Now; DoneFailed = Agent.Text(request, "failed") == "True"; LastUsed = DateTime.MinValue;
+            if (Extras.DoneSound) try { Deliver.Chime(); } catch (Exception e) { Write("no sound: " + e.Message); }
+            if (Finished != null) Finished();
+            Release();   // the ordinary arrow comes back
+            return new Message { { "ok", true }, { "text", "The user has been told." } };
+        }
+        if (action == "write_result")
+        {
+            Write(words.ToString());
+            try { return new Message { { "ok", true }, { "text", "Saved: " + Deliver.Write(Agent.Text(request, "name"), Agent.Text(request, "text"), Agent.Text(request, "append") == "True") } }; }
+            catch (Exception e) { return Agent.Error(e.Message); }
+        }
         if (Stopped) { Write("refused while stopped: " + words); return Agent.Error("The user stopped the agent in Box."); }
         if (Paused) { Write("refused while you have control: " + words); return Agent.Error("The user took over Box. Wait; they will hand it back."); }
         if ((action == "run" || action == "read_file" || action == "write_file") && !Extras.ShellAllowed)

@@ -47,3 +47,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+The agent's done chime (`assets/done.wav`) is [success chime](https://mildlyuseless.com/res/ui-success-chime) from Mildly Useless, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), made 6 dB quieter.

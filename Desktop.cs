@@ -362,6 +362,7 @@ static class Desktop
             form.BeginInvoke(new Action(delegate { if (form.WindowState == FormWindowState.Minimized) { form.Park(); Thread.Sleep(300); } }));
         };
         float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
+        host.Finished += delegate { form.BeginInvoke(new Action(delegate { Deliver.Attention(form); })); };
         host.Resize = delegate(System.Collections.Generic.Dictionary<string, object> asked)
         {
             return (Size)form.Invoke(new Func<Size>(delegate
@@ -407,6 +408,7 @@ static class Desktop
             Color dim = Theme.Gdi(Theme.Now.Dim), fore = Theme.Gdi(Theme.Now.Fore), warn = BarUi.Warn;
             if (host.Stopped) state.Say("Agent stopped", warn, warn, false);
             else if (host.Paused) state.Say("You have control", warn, warn, false);
+            else if (DateTime.Now - host.DoneAt < TimeSpan.FromSeconds(60) && !busy) state.Say(host.DoneFailed ? "Agent gave up" : "Agent finished", fore, host.DoneFailed ? warn : Color.FromArgb(61, 220, 132), false);
             else if (busy) state.Say("Agent working", fore, Theme.Gdi(Theme.Now.Accent), false);
             else if (host.HasHands) state.Say("Agent ready", dim, Color.FromArgb(61, 220, 132), false);
             else state.Say("Agent not ready", dim, dim, false);

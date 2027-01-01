@@ -285,7 +285,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
+                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.DoneSound = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
             });
         };
 
@@ -375,7 +375,7 @@ class Home
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
         bool agent = Extras.AgentMode, others = Account.ForOthers;
-        string now = "" + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
+        string now = "" + Extras.DoneSound + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -513,6 +513,9 @@ class Home
             delegate { Extras.MiniView = !mini; drawn = ""; Refresh(); });
         Row("Replay pictures", "Saves what the agent saw after each step, in agent-replay next to Box. It can include private things on screen.", replay,
             replay ? "Turn off" : "Turn on", false, delegate { Extras.AgentReplay = !replay; drawn = ""; Refresh(); });
+        bool chime = Extras.DoneSound;
+        Row("Done chime", "Plays a short sound when an agent finishes its task.", chime, chime ? "Turn off" : "Turn on", false,
+            delegate { Extras.DoneSound = !chime; drawn = ""; if (!chime) Deliver.Chime(); Refresh(); });
         Row("Replay timeline", "Step through what the agent did.", null, "Open", false, delegate { Timeline.Show(window); });
         Section("Drop box");
         Row("Give the agent files", "Or drop them on this window or the Box title bar.", null, "Add files...", false, delegate

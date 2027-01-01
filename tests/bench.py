@@ -43,6 +43,7 @@ def dev():
     flags += ["/r:%s.dll" % r for r in ("PresentationFramework", "PresentationCore", "WindowsBase", "System.Xaml", "System.Windows.Forms",
               "System.Drawing", "System.Core", "System.Security", "Microsoft.CSharp", "System.Web.Extensions", "UIAutomationClient", "UIAutomationTypes")]
     flags += ["/resource:%s,%s.txt" % (os.path.join(ROOT, "assets", n + ".txt"), n) for n in ("sunflower", "tartan", "grove")]
+    flags += ["/resource:%s,done.wav" % os.path.join(ROOT, "assets", "done.wav")]
     box, host = os.path.join(folder, "boxdev.exe"), os.path.join(folder, "boxdevhost.exe")
     subprocess.run(flags + ["/target:winexe", "/main:Home", "/out:" + box] + sources, check=True)
     subprocess.run(flags + ["/target:winexe", "/main:DevHost", "/out:" + host] + sources + [os.path.join(HERE, "DevHost.cs")], check=True)
@@ -364,13 +365,38 @@ def sends_ask_first(a):
             assert "hello from bench" in f.read(), "was not asked"
 
 
-TASKS = [by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+def whole_page(a):
+    """Text far below the fold and link addresses, without scrolling."""
+    web_open(a)
+    said = a("read_text", window=web_title(a).split("|")[0].strip())
+    assert "Send feedback" in said and "Bench web page" in said, said[:300]
+    said = a("read_text", window=web_title(a).split("|")[0].strip(), links=True)
+    assert "#details" in said, said
+
+
+def deliver_and_done(a):
+    """A result file with no file permission, and saying the task is over."""
+    said = a("write_result", name="..\\..\\bench result", text="one\ntwo")
+    path = said.split("Saved: ")[1].strip()
+    assert path.endswith(os.path.join("Box Drop", "out", "bench result.txt")), path
+    with open(path, encoding="utf-8-sig") as f:
+        assert f.read() == "one\ntwo"
+    os.remove(path)
+    a("done", message="bench finished")
+    assert not a.error
+
+
+TASKS = [whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 
 def main(names):
     subprocess.run(["taskkill", "/F", "/IM", "target.exe"], capture_output=True)
     time.sleep(0.3)
+    if "--dev" not in names and os.path.exists(EXE):
+        newest = max(os.path.getmtime(os.path.join(ROOT, n)) for n in os.listdir(ROOT) if n.endswith(".cs"))
+        if newest > os.path.getmtime(EXE):
+            sys.exit("Box.exe is older than the sources: run build.cmd (or use --dev)")
     build()
     if "--dev" in names:
         names = [n for n in names if n != "--dev"]

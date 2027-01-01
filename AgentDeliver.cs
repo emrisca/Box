@@ -1,0 +1,124 @@
+// Reading a whole page, handing a result back, and saying "done" with a chime on your desktop.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Media;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Automation;
+using System.Windows.Forms;
+using Message = System.Collections.Generic.Dictionary<string, object>;
+
+static partial class Desk
+{
+    const int Page = 30000;
+
+    // All the text of the page or document in a window, including what is scrolled out of sight.
+    public static Message ReadText(string window, string find, int offset, bool links)
+    {
+        IntPtr handle = Target(window);
+        if (handle == IntPtr.Zero) throw new Exception("no window is in front; pass window (an id from list_windows)");
+        return Apart(delegate
+        {
+            var root = AutomationElement.FromHandle(handle);
+            var said = new StringBuilder("Window: " + Title(handle) + "\n");
+            if (links)
+            {
+                var keep = new CacheRequest();
+                keep.Add(AutomationElement.NameProperty); keep.Add(ValuePattern.ValueProperty);
+                AutomationElementCollection all;
+                using (keep.Activate())
+                    all = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink));
+                var seen = new HashSet<string>();
+                foreach (AutomationElement e in all)
+                {
+                    string name = Short(e.Cached.Name ?? ""), url = e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string ?? "";
+                    if (url == "" || (find != "" && (name + " " + url).IndexOf(find, StringComparison.OrdinalIgnoreCase) < 0) || !seen.Add(name + url)) continue;
+                    said.Append(name).Append("  ").Append(url).Append('\n');
+                    if (seen.Count == 150) { said.Append("(more links; narrow it with find)\n"); break; }
+                }
+                if (seen.Count == 0) said.Append("No links found.\n");
+                return new Message { { "ok", true }, { "text", said.ToString() } };
+            }
+            string text = "";
+            foreach (AutomationElement e in root.FindAll(TreeScope.Subtree, new PropertyCondition(AutomationElement.IsTextPatternAvailableProperty, true)))
+            {
+                var kind = e.Current.ControlType;
+                if (kind != ControlType.Document && kind != ControlType.Edit) continue;
+                if (IsPasswordBox(e)) continue;
+                var found = ((TextPattern)e.GetCurrentPattern(TextPattern.Pattern)).DocumentRange.GetText(600000);
+                if (found.Length > text.Length) text = found;
+            }
+            if (text == "") return new Message { { "ok", true }, { "text", said + "No document text here. Use read_screen or screenshot." } };
+            if (find != "") text = Lines(text, find);
+            offset = Math.Max(0, Math.Min(offset, text.Length));
+            int take = Math.Min(Page, text.Length - offset);
+            said.Append(text, offset, take);
+            if (offset + take < text.Length) said.Append("\n(" + (text.Length - offset - take) + " more characters; pass offset " + (offset + take) + ")");
+            return new Message { { "ok", true }, { "text", said.ToString() } };
+        });
+    }
+
+    static bool IsPasswordBox(AutomationElement e)
+    {
+        var keep = new CacheRequest();
+        keep.Add(AutomationElement.IsPasswordProperty); keep.Add(AutomationElement.NativeWindowHandleProperty); keep.Add(AutomationElement.ClassNameProperty);
+        return IsSecret(e.GetUpdatedCache(keep));
+    }
+
+    // The lines containing find, with two lines either side of each.
+    static string Lines(string text, string find)
+    {
+        var lines = text.Replace("\r\n", "\n").Split('\n', '\r');
+        var said = new StringBuilder();
+        int shown = -1;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].IndexOf(find, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            for (int k = Math.Max(shown + 1, i - 2); k <= Math.Min(lines.Length - 1, i + 2); k++)
+            {
+                if (k > shown + 1 && shown >= 0) said.Append("...\n");
+                said.Append(lines[k]).Append('\n');
+                shown = k;
+            }
+        }
+        return said.Length == 0 ? "\"" + find + "\" is not in the text." : said.ToString();
+    }
+}
+
+static class Deliver
+{
+    // Only plain text kinds, only into the drop box's "out" folder, whatever name is asked for.
+    public static string Write(string name, string text, bool append)
+    {
+        name = Path.GetFileName((name ?? "").Replace('/', '\\'));
+        foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c.ToString(), "");
+        if (name.Trim(' ', '.') == "") name = "result";
+        string kind = Path.GetExtension(name).ToLowerInvariant();
+        if (kind != ".txt" && kind != ".md" && kind != ".csv" && kind != ".json") name += ".txt";
+        DropBox.Make();
+        string path = Path.Combine(DropBox.Out, name);
+        text = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
+        if (append) File.AppendAllText(path, text); else File.WriteAllText(path, text, new UTF8Encoding(true));
+        return path;
+    }
+
+    // The chime: "success chime" from Mildly Useless, CC0 (THIRD-PARTY.md). Played on your desktop, not inside Box.
+    public static void Chime()
+    {
+        var sound = Assembly.GetExecutingAssembly().GetManifestResourceStream("done.wav");
+        if (sound != null) new SoundPlayer(sound).Play();
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct Flash { public int size; public IntPtr window; public int flags, count, rate; }
+    [DllImport("user32.dll")] static extern bool FlashWindowEx(ref Flash info);
+
+    // Lights the taskbar button until you come back to the window.
+    public static void Attention(Form form)
+    {
+        var info = new Flash { window = form.Handle, flags = 2 | 12, count = 0 };
+        info.size = Marshal.SizeOf(typeof(Flash));
+        FlashWindowEx(ref info);
+    }
+}
