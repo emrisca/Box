@@ -15,6 +15,7 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -166,6 +167,12 @@ static class Agent
             string fresh = Desk.NewWords(wordsBefore, lastWords);
             if (fresh != "") changes["text"] = changes["text"].ToString().Replace(" No window or focus change; take a screenshot if you need to see the result.", "") + fresh;
         }
+        if (action == "open" && Text(m, "read") == "True" && nothing == null)
+        {
+            Desk.Settle(12, 12000);   // a page is still filling in when its window appears
+            var read = Desk.ReadText("", Text(m, "find"), 0, false);
+            changes["text"] = changes["text"] + "\n" + read["text"];
+        }
         if (Text(m, "screenshot") != "True") return changes;
         var picture = Screenshot(m);
         picture["text"] = changes["text"];
@@ -187,6 +194,10 @@ static class Agent
             case "exists": return new Message { { "ok", System.IO.File.Exists(Environment.ExpandEnvironmentVariables(Text(m, "path"))) } };
             case "release": Pointer.Release(); return done;
             case "read_text": return Desk.ReadText(Text(m, "window"), Text(m, "find"), Text(m, "offset") == "" ? 0 : Number(m, "offset"), Text(m, "links") == "True");
+            case "download": return new Message { { "ok", true }, { "text", "Saved: " + Desk.Download(Text(m, "url"), Text(m, "name")) } };
+            case "set_wallpaper": return Desk.Wallpaper(Text(m, "path"));
+            case "settings": return Desk.Switches(m);
+            case "apps": return Desk.Apps(m);
             case "ready": return new Message { { "ready", Desk.Ready() } };
             case "size":
                 var now = Desktop_();
@@ -349,7 +360,7 @@ static class Agent
             if (method == "initialize")
                 reply["result"] = new Message { { "protocolVersion", details == null || Text(details, "protocolVersion") == "" ? "2025-06-18" : Text(details, "protocolVersion") },
                     { "capabilities", new Message { { "tools", new Message() } } }, { "serverInfo", new Message { { "name", "box" }, { "version", "1" } } },
-                    { "instructions", "Box is a second Windows desktop with its own mouse and keyboard. Prefer read_screen and click by ref; use screenshot when controls are not readable. Positions are pixels in the screenshot. If Box is not available, try start_box. If the user takes over or stops you, wait and do not work around it. When the task is finished, call done." } };
+                    { "instructions", "Box is a second Windows desktop with its own mouse and keyboard. Prefer read_screen and click by ref; use screenshot when controls are not readable. Positions are pixels in the screenshot. If Box is not available, try start_box. If the user takes over or stops you, wait and do not work around it. When the task is finished, call done. Take the shortest way: settings, apps, set_wallpaper, download and open with read do in one call what clicking through windows does in many." } };
             else if (method == "ping") reply["result"] = new Message();
             else if (method == "tools/list") reply["result"] = new Message { { "tools", Tools() } };
             else if (method == "tools/call" && details != null) reply["result"] = Call(Text(details, "name"), details.ContainsKey("arguments") ? details["arguments"] as Message : null);
@@ -368,13 +379,17 @@ static class Agent
             Tool("read_text", "The whole text of the page or document in a window, including what is scrolled out of sight: use it to read web pages. find: only lines containing this; separate several with |. links: true lists the links with their addresses instead. offset continues a long page.", "window?:string find?:string links?:boolean offset?:integer"),
             Tool("write_result", "Save a text file for the user (.txt, .md, .csv or .json) in the drop box's out folder. Needs no permission. append: true adds to it.", "name:string text:string append?:boolean"),
             Tool("done", "Call once when the task you were given is finished: the user hears a chime and sees your message. failed: true if you could not finish it.", "message?:string failed?:boolean"),
-            Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange or wait_for) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
+            Tool("settings", "Read or set the switches on a Windows Settings page in one call. page: such as notifications, privacy-general, taskbar, personalization-start, search-permissions, gaming-gamebar. on and off: parts of switch names. Give neither to list them. Use this instead of clicking through Settings.", "page?:string on?:strings off?:strings"),
+            Tool("set_wallpaper", "Set the desktop background of the account Box uses. path: a picture file, or its web address.", "path:string"),
+            Tool("download", "Download a web file to Downloads in one call, without a browser. It is not run. Programs and scripts need Commands and files.", "url:string name?:string"),
+            Tool("apps", "Installed apps of the Box account. do: list (name filters), uninstall (a Store app, for this account only) or install (a winget id or Store product id). Installing and removing asks the user.", "do:string name?:string"),
+            Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange, wait_for, settings, set_wallpaper or download) and that tool's arguments. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
             Tool("click", "Click a control by name (no read_screen needed; waits up to 5 seconds for it), by ref from read_screen, or a position (x and y). button: left (default), right or middle. double: true for a double click. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string name?:string window?:string ref?:string x?:integer y?:integer button?:string double?:boolean screenshot?:boolean"),
             Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer note?:string screenshot?:boolean"),
             Tool("scroll", "Turn the mouse wheel at x,y. amount in notches, positive is up." + After, "x:integer y:integer amount:integer note?:string screenshot?:boolean"),
             Tool("type", "Type text into whatever has focus in Box." + After, "text:string note?:string screenshot?:boolean"),
             Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r." + After, "keys:string note?:string screenshot?:boolean"),
-            Tool("open", "Open a program, file, folder or web address in Box." + After, "target:string arguments?:string note?:string screenshot?:boolean"),
+            Tool("open", "Open a program, file, folder or web address in Box. read: true also returns the text once it has loaded (find filters it), so a web page takes one call." + After, "target:string arguments?:string read?:boolean find?:string note?:string screenshot?:boolean"),
             Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. Up to 60 seconds.", "loaded?:boolean window?:string text?:string seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore or move (with x, y, width, height)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
@@ -463,8 +478,8 @@ static class Agent
             var step = item as Message;
             n++;
             if (n > 30) return new Message { { "error", "at most 30 steps" }, { "text", said.ToString() } };
-            if (step == null || " click drag scroll type key open window arrange wait_for ".IndexOf(" " + Text(step, "action") + " ") < 0)
-                return new Message { { "error", "step " + n + " needs an action: click, drag, scroll, type, key, open, window, arrange or wait_for" }, { "text", said.ToString() } };
+            if (step == null || " click drag scroll type key open window arrange wait_for settings set_wallpaper download ".IndexOf(" " + Text(step, "action") + " ") < 0)
+                return new Message { { "error", "step " + n + " needs an action: click, drag, scroll, type, key, open, window, arrange, wait_for, settings, set_wallpaper or download" }, { "text", said.ToString() } };
             var one = new Message(step); one.Remove("screenshot"); one.Remove("brief");
             if (n < total) one["brief"] = true;
             var answer = Ask(one);
@@ -602,6 +617,8 @@ class AgentHost
         if (Paused) { Write("refused while you have control: " + words); return Agent.Error("The user took over Box. Wait; they will hand it back."); }
         if (action == "open" && !Extras.ShellAllowed && Risk.Shell(Agent.Text(request, "target")))
             return Agent.Error("Opening a command shell or script needs Commands and files, which the user has not turned on.");
+        if (action == "download" && !Extras.ShellAllowed && Risk.Runnable(Risk.FileName(Agent.Text(request, "url"), Agent.Text(request, "name"))))
+            return Agent.Error("Downloading programs or scripts this way needs Commands and files. The browser can still download it.");
         if ((action == "run" || action == "read_file" || action == "write_file") && !Extras.ShellAllowed)
         {
             Write("refused, commands and files are off: " + words);
@@ -673,6 +690,10 @@ class AgentHost
     // Null if the step is harmless, otherwise what to ask the user.
     string Risky(string action, Message request)
     {
+        if (action == "apps" && Agent.Text(request, "do") != "list") return Agent.Text(request, "do") + " the app " + Agent.Text(request, "name");
+        if (action == "set_wallpaper" && !Account.InUse) return "Change the wallpaper. Box signs in as you, so your own desktop changes too";
+        if (action == "settings" && (request.ContainsKey("on") || request.ContainsKey("off")) && Regex.IsMatch(Agent.Text(request, "page"), "defender|security|firewall|developer|signin|remotedesktop|backup|recovery"))
+            return "Change switches on the " + Agent.Text(request, "page") + " settings page";
         if (action == "run") { string command = Agent.Text(request, "command"); return Risk.Command(command) ? "Run: " + command : null; }
         if (action == "write_file")
         {

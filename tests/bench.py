@@ -6,13 +6,14 @@ Drives `Box.exe mcp` the way an agent does, against tests/Target.cs running insi
 against what the window itself recorded, and reports time, tool calls and an estimate of the tokens the agent
 had to read (text characters / 4, pictures width * height / 750).
 """
-import base64, json, os, re, struct, subprocess, sys, time, winreg
+import base64, json, os, re, shutil, struct, subprocess, sys, time, winreg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 EXE = os.path.join(ROOT, "Box.exe")
 STATE = os.path.join(HERE, "target.state")
 TARGET = os.path.join(HERE, "target.exe")
+HERE_PAGE = os.path.join(HERE, "page.html")
 
 
 def build():
@@ -35,6 +36,12 @@ def dev():
     tag = str(int(time.time()) % 100000) if account else ""
     folder = os.path.join(os.environ["PUBLIC"], "Documents", "Box Drop", "dev" + tag) if account else os.path.join(HERE, "dev")
     os.makedirs(folder, exist_ok=True)
+    if account:
+        # the window and page under test must be readable from that account too
+        global TARGET, STATE, HERE_PAGE
+        for item in ("target.exe", "page.html"):
+            shutil.copy(os.path.join(HERE, item), folder)
+        TARGET, STATE, HERE_PAGE = os.path.join(folder, "target.exe"), os.path.join(folder, "target.state"), os.path.join(folder, "page.html")
     for image in ("boxdev.exe", "boxdevhost.exe"):
         subprocess.run(["taskkill", "/F", "/IM", image], capture_output=True)
     time.sleep(0.5)
@@ -298,7 +305,7 @@ def web_title(a):
 
 
 def web_open(a):
-    url = "file:///" + os.path.join(HERE, "page.html").replace("\\", "/")
+    url = "file:///" + HERE_PAGE.replace("\\", "/")
     for line in a("list_windows").splitlines():
         if "bench web|" in line:
             a("window", id=line.split("|")[0].strip(), do="close")
@@ -396,7 +403,20 @@ def deliver_and_done(a):
     assert not a.error
 
 
-TASKS = [whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+def direct_tools(a):
+    """One call each: switches, apps, a download, and a page read on opening."""
+    said = a("settings", page="privacy-general")
+    assert ": on" in said or ": off" in said, said
+    said = a("apps", do="list", name="Libre")
+    said_dl = a("download", url="https://www.gstatic.com/webp/gallery/1.jpg", name="bench.jpg")
+    assert "Saved:" in said_dl, said_dl
+    a("download", url="https://example.com/x.exe")
+    assert a.error, "a program was downloaded with Commands off"
+    said = a("open", target="brave.exe", arguments='--app="file:///%s"' % HERE_PAGE.replace("\\", "/"), read=True)
+    assert "Bench web page" in said and "Send feedback" in said, said[:400]
+
+
+TASKS = [direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 

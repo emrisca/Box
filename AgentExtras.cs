@@ -77,6 +77,23 @@ static class Risk
         return Regex.IsMatch(name, @"^(cmd|powershell|pwsh|wt|wsl|bash|wscript|cscript|mshta|conhost|rundll32|regsvr32)(\.exe)?$|\.(bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta)$", RegexOptions.IgnoreCase);
     }
 
+    // The name a download is saved under: no folders, taken from the address if none is given.
+    public static string FileName(string url, string name)
+    {
+        if (string.IsNullOrEmpty(name)) { Uri u; name = Uri.TryCreate(url, UriKind.Absolute, out u) ? Uri.UnescapeDataString(u.AbsolutePath) : ""; }
+        name = name.Replace('/', '\\');
+        name = name.Substring(name.LastIndexOf('\\') + 1);
+        foreach (char c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c.ToString(), "");
+        name = name.Trim(' ', '.');
+        return name == "" ? "download" : name;
+    }
+
+    // Programs, installers and scripts.
+    public static bool Runnable(string name)
+    {
+        return Regex.IsMatch(name, @"\.(exe|msi|msix|msixbundle|appx|appxbundle|com|scr|pif|lnk|reg|dll|cpl|msc|jar|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta)$", RegexOptions.IgnoreCase);
+    }
+
     // A box whose Enter sends what is in it, going by its name.
     public static bool MessageBox(string described)
     {

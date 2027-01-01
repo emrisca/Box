@@ -38,6 +38,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 - Read a whole web page or document, including what is scrolled out of sight, and list its links.
 - Save text results to the drop box's `out` folder, without needing Commands and files.
 - Tell you it is finished: a short chime on your desktop, and the Box taskbar button lights up (**Done chime**, on).
+- One call for common jobs: flip Settings switches, set the wallpaper, download a file, list, install or remove apps (asks first), or open a page and get its text.
 - Tile windows: the pointer picks each up by its title bar and drags it into a grid, columns or rows.
 - Say when a program it opened shows no window, for example because it is already running on your desktop.
 - Make the Box desktop bigger when programs will not fit, if you turn on **Let agents resize Box** (off).
