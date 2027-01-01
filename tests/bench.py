@@ -399,8 +399,16 @@ def deliver_and_done(a):
     with open(path, encoding="utf-8-sig") as f:
         assert f.read() == "one\ntwo"
     os.remove(path)
+    def chimes():
+        log = os.path.join(os.path.dirname(EXE), "agent.log")
+        with open(log, encoding="utf-8-sig") as f:
+            return f.read().count(" chime")
+    before = chimes() if "--dev" in sys.argv else 0
     a("done", message="bench finished")
     assert not a.error
+    a("done", message="bench finished again")
+    if "--dev" in sys.argv:
+        assert chimes() == before + 1, "a repeated done chimed again"
 
 
 def direct_tools(a):

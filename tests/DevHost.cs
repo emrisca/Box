@@ -9,6 +9,7 @@ static class DevHost
     static void Main(string[] args)
     {
         var host = new AgentHost(Path.Combine(Application.StartupPath, "agent.log"), args.Length > 0 ? Account.Sid(args[0]) : null);   // the account Box is signed in as
+        host.Silent = true;
         // Stands in for the question on your desktop: writes down what was asked, and denies anything saying "deny me".
         host.Confirm = delegate(string what)
         {

@@ -524,6 +524,8 @@ class AgentHost
     public volatile bool Paused;          // the user is using Box; until they hand it back
     public DateTime LastUsed;
     public event Action Finished;         // the agent said it is done
+    public bool Silent = false;           // the test host: no chime on your desktop while tests run
+    bool worked;                          // something was done since the last "done"
     public DateTime DoneAt;
     public bool DoneFailed;
     public Func<string, bool> Confirm;    // asks the user about a risky step, on their desktop
@@ -602,14 +604,20 @@ class AgentHost
         {
             Write(words.ToString());
             DoneAt = DateTime.Now; DoneFailed = Agent.Text(request, "failed") == "True"; LastUsed = DateTime.MinValue;
-            if (Extras.DoneSound) try { Deliver.Chime(); } catch (Exception e) { Write("no sound: " + e.Message); }
-            if (Finished != null) Finished();
+            // Saying "done" again with nothing new in between is not news.
+            bool news = worked; worked = false;
+            if (news && Extras.DoneSound)
+            {
+                Write(Silent ? "chime (silent in tests)" : "chime");
+                if (!Silent) try { Deliver.Chime(); } catch (Exception e) { Write("no sound: " + e.Message); }
+            }
+            if (news && Finished != null) Finished();
             Release();   // the ordinary arrow comes back
             return new Message { { "ok", true }, { "text", "The user has been told." } };
         }
         if (action == "write_result")
         {
-            Write(words.ToString());
+            Write(words.ToString()); worked = true;
             try { return new Message { { "ok", true }, { "text", "Saved: " + Deliver.Write(Agent.Text(request, "name"), Agent.Text(request, "text"), Agent.Text(request, "append") == "True") } }; }
             catch (Exception e) { return Agent.Error(e.Message); }
         }
@@ -636,7 +644,7 @@ class AgentHost
             Write("you allowed it");
         }
         Write(words.ToString());
-        LastUsed = DateTime.Now;
+        LastUsed = DateTime.Now; worked = true;
         if (Asked != null) Asked();
         if (action == "resize_desktop") return Resized(request);
         var result = ToHands(request, action);
