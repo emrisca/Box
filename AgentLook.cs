@@ -80,9 +80,9 @@ static partial class Desk
         }
         string name;
         if (before.Front != after.Front || (after.Windows.TryGetValue(after.Front, out name) && before.Windows.ContainsKey(after.Front) && before.Windows[after.Front] != name))
-            said.Append("\nIn front: ").Append(Title(new IntPtr(after.Front)));
-        if (before.Focus != after.Focus && after.Focus != "") said.Append("\nFocus: ").Append(after.Focus);
-        if (said.Length == 5) said.Append(" No window or focus change; take a screenshot if you need to see the result.");
+        { var front = Title(new IntPtr(after.Front)); if (front != "") said.Append("\nIn front: ").Append(front); }
+        if (before.Focus != after.Focus && after.Focus != "" && after.Focus != "window \"\"") said.Append("\nFocus: ").Append(after.Focus);
+        if (said.Length == 5) said.Append(" Windows and focus are as before, which is normal inside a page or a game; check with wait_for, read_picture or screenshot.");
         return new Message { { "ok", true }, { "text", said.ToString() } };
     }
 

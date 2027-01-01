@@ -51,6 +51,29 @@ static partial class Desk
         return "Ended " + name + " (" + title + "). Anything it had not saved is lost.";
     }
 
+    // Windows' "Pick an app" dialog, which appears when nothing is set to open that kind of thing. It is closed, and
+    // the agent is told what to do instead: left open it hides what is behind it.
+    public static string PickAnApp()
+    {
+        int here = Process.GetCurrentProcess().SessionId;
+        bool showing = false;
+        for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 1500 && !showing; System.Threading.Thread.Sleep(200))
+            foreach (var w in Windows()) { int id; GetWindowThreadProcessId(w, out id); try { using (var p = Process.GetProcessById(id)) if (p.ProcessName == "OpenWith") showing = true; } catch (ArgumentException) { } }
+        if (!showing) return null;
+        foreach (var p in Process.GetProcessesByName("OpenWith")) using (p) if (p.SessionId == here) try { p.Kill(); } catch (Exception) { }
+        var browsers = new List<string>();
+        foreach (var root in new[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+            using (var list = root.OpenSubKey(@"SOFTWARE\Clients\StartMenuInternet"))
+                if (list != null) foreach (var name in list.GetSubKeyNames())
+                    using (var command = list.OpenSubKey(name + @"\shell\open\command"))
+                    {
+                        var exe = command == null ? null : command.GetValue("") as string;
+                        if (exe != null && !name.StartsWith("IEXPLORE") && !browsers.Contains(exe.Trim('"'))) browsers.Add(exe.Trim('"'));
+                    }
+        return "Windows has no default app for that in Box, so it asked which to use; the question was closed and nothing opened. Name the program as target and pass the address or file as arguments."
+            + (browsers.Count > 0 ? " Browsers here: " + string.Join(", ", browsers) : "");
+    }
+
     // ------------------------------------------------------------ long commands
     class Job
     {

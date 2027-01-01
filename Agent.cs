@@ -141,6 +141,7 @@ static class Agent
 
     static System.Collections.Generic.List<string> lastWords;
     static long lastFront;
+    internal static string Version { get { return System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(3); } }
     static System.Collections.Generic.HashSet<long> known;   // the windows the agent has been told about
     static DateTime lastRead;
 
@@ -162,6 +163,7 @@ static class Agent
         var answer = Act(m);
         if (answer.ContainsKey("error")) return answer;
         string nothing = action == "open" ? Desk.Opened(before, Text(m, "target")) : null;
+        if (action == "open") { var asked = Desk.PickAnApp(); if (asked != null) return Error(asked); }
         // In the middle of a batch only wait as long as it takes, unless a window came or went.
         // The window's words are read while we wait for the screen to hold still, and read again if it moved after that.
         System.Collections.Generic.List<string> early = null; Thread reader = null; bool moved = false;
@@ -183,12 +185,19 @@ static class Agent
             if (reader != null) reader.Join();
             lastWords = early != null && !moved ? early : Desk.Words(); lastFront = after.Front; lastRead = DateTime.Now;
             string fresh = Desk.NewWords(wordsBefore, lastWords);
-            if (fresh != "") changes["text"] = changes["text"].ToString().Replace(" No window or focus change; take a screenshot if you need to see the result.", "") + fresh;
+            if (fresh != "") changes["text"] = changes["text"].ToString().Replace(" Windows and focus are as before, which is normal inside a page or a game; check with wait_for, read_picture or screenshot.", "") + fresh;
         }
         if (action == "open" && Text(m, "read") == "True" && nothing == null)
         {
             Desk.Settle(15, 12000);   // a page is still filling in when its window appears
             var read = Desk.ReadText("", Text(m, "find"), 0, false);
+            // A window can be up, and even titled, a moment before its page can be read.
+            for (var since = System.Diagnostics.Stopwatch.StartNew(); since.Elapsed.TotalSeconds < 8; read = Desk.ReadText("", Text(m, "find"), 0, false))
+            {
+                string so = Agent.Text(read, "text");
+                if (so.Length > 300 && !so.Contains("No document text here") && !so.Contains("\" is not in the text")) break;
+                Thread.Sleep(700);
+            }
             changes["text"] = changes["text"] + "\n" + read["text"];
         }
         if (Text(m, "screenshot") != "True") return changes;
@@ -219,7 +228,7 @@ static class Agent
             case "ready": return new Message { { "ready", Desk.Ready() } };
             case "size":
                 var now = Desktop_();
-                return new Message { { "width", now.Width }, { "height", now.Height }, { "shot", (int)Math.Round(now.Width * Scale()) + "x" + (int)Math.Round(now.Height * Scale()) } };
+                return new Message { { "version", Version }, { "width", now.Width }, { "height", now.Height }, { "shot", (int)Math.Round(now.Width * Scale()) + "x" + (int)Math.Round(now.Height * Scale()) } };
             case "record_start": Pointer.Release(); Recorder.Start(Scale()); return done;
             case "record_stop": return new Message { { "ok", true }, { "steps", Recorder.Stop() } };
             case "read_screen": return Desk.Read(Text(m, "window"), Text(m, "find"), Scale());
@@ -288,7 +297,7 @@ static class Agent
             case "type": Pointer.Say(Caption(m, "Typing")); var words = Text(m, "text");
                 var line = words.TrimEnd('\r', '\n');   // check the box before Enter sends it on its way
                 Type(line); Desk.Landed(line); Type(words.Substring(line.Length)); return done;
-            case "key": Pointer.Say(Caption(m, "Pressing " + Text(m, "keys"))); Chord(Text(m, "keys")); return done;
+            case "key": Pointer.Say(Caption(m, "Pressing " + Text(m, "keys"))); Chord(Text(m, "keys"), Text(m, "hold") == "" ? 0 : Number(m, "hold")); return done;
             case "open":
                 Pointer.Say(Caption(m, "Opening " + Text(m, "target")));
                 Quiet.Want(Text(m, "target"));
@@ -362,7 +371,7 @@ static class Agent
     static readonly Dictionary<string, Keys> Named = new Dictionary<string, Keys>(StringComparer.OrdinalIgnoreCase)
     {
         { "ctrl", Keys.ControlKey }, { "alt", Keys.Menu }, { "shift", Keys.ShiftKey }, { "win", Keys.LWin }, { "enter", Keys.Return }, { "tab", Keys.Tab },
-        { "esc", Keys.Escape }, { "space", Keys.Space }, { "backspace", Keys.Back }, { "delete", Keys.Delete }, { "insert", Keys.Insert },
+        { "esc", Keys.Escape }, { "escape", Keys.Escape }, { "return", Keys.Return }, { "del", Keys.Delete }, { "control", Keys.ControlKey }, { "windows", Keys.LWin }, { "pgup", Keys.PageUp }, { "pgdn", Keys.PageDown }, { "space", Keys.Space }, { "backspace", Keys.Back }, { "delete", Keys.Delete }, { "insert", Keys.Insert },
         { "up", Keys.Up }, { "down", Keys.Down }, { "left", Keys.Left }, { "right", Keys.Right }, { "home", Keys.Home }, { "end", Keys.End },
         { "pageup", Keys.PageUp }, { "pagedown", Keys.PageDown },
         { "-", Keys.OemMinus }, { "minus", Keys.OemMinus }, { "=", Keys.Oemplus }, { "plus", Keys.Oemplus }, { ",", Keys.Oemcomma }, { ".", Keys.OemPeriod }, { "/", Keys.OemQuestion }, { ";", Keys.Oem1 },
@@ -378,17 +387,22 @@ static class Agent
             if (Named.TryGetValue(name, out key)) keys.Add(key);
             else if (name.Length == 1 && char.IsLetterOrDigit(name[0]) && name[0] < 128) keys.Add((Keys)char.ToUpperInvariant(name[0]));
             else if (name.Length > 1 && (name[0] == 'f' || name[0] == 'F') && int.TryParse(name.Substring(1), out f) && f >= 1 && f <= 12) keys.Add(Keys.F1 + f - 1);
-            else throw new ArgumentException("unknown key \"" + name + "\"");
+            else throw new ArgumentException("unknown key \"" + name + "\". Keys are letters, digits, f1-f12, ctrl, alt, shift, win, enter, tab, esc, space, backspace, delete, insert, up, down, left, right, home, end, pageup, pagedown and - = , . / ;");
         }
         return keys;
     }
 
-    static void Chord(string chord)
+    // hold: milliseconds to keep them down, as for walking in a game.
+    static void Chord(string chord, int hold = 0)
     {
         var keys = Parse(chord);
         Func<Keys, int> extended = delegate(Keys k) { return (k >= Keys.PageUp && k <= Keys.Down) || k == Keys.Insert || k == Keys.Delete || k == Keys.LWin ? 1 : 0; };
         int pressed = 0;
-        try { foreach (var k in keys) { Key((int)k, MapVirtualKey((int)k, 0), extended(k)); pressed++; } }
+        try
+        {
+            foreach (var k in keys) { Key((int)k, MapVirtualKey((int)k, 0), extended(k)); pressed++; }
+            if (hold > 0) Thread.Sleep(Math.Min(hold, 10000));
+        }
         finally { for (int i = pressed - 1; i >= 0; i--) Key((int)keys[i], MapVirtualKey((int)keys[i], 0), extended(keys[i]) | 2); }
     }
 
@@ -410,7 +424,7 @@ static class Agent
             if (method == "initialize")
                 reply["result"] = new Message { { "protocolVersion", details == null || Text(details, "protocolVersion") == "" ? "2025-06-18" : Text(details, "protocolVersion") },
                     { "capabilities", new Message { { "tools", new Message() } } }, { "serverInfo", new Message { { "name", "box" }, { "version", "1" } } },
-                    { "instructions", "Box is a second Windows desktop with its own mouse and keyboard. Prefer read_screen and click by ref; use screenshot when controls are not readable. Positions are pixels in the screenshot. Use ask_user when only the user can decide or sign in, and notes to remember what you learn about a program. If Box is not available, try start_box. If the user takes over or stops you, wait and do not work around it. When the task is finished, call done. Take the shortest way: settings, apps, set_wallpaper, download and open with read do in one call what clicking through windows does in many." } };
+                    { "instructions", Guide.ForAgents } };
             else if (method == "ping") reply["result"] = new Message();
             else if (method == "tools/list") reply["result"] = new Message { { "tools", Tools() } };
             else if (method == "tools/call" && details != null) reply["result"] = Call(Text(details, "name"), details.ContainsKey("arguments") ? details["arguments"] as Message : null);
@@ -427,7 +441,8 @@ static class Agent
             Tool("screenshot", "See the Box desktop (about 1200 tokens). small: half size. changed: only what changed since the last picture. x,y,width,height: just that part. Positions for the other tools are pixels of the full picture.", "small?:boolean changed?:boolean x?:integer y?:integer width?:integer height?:integer"),
             Tool("read_screen", "List the controls in the front window by name, each with a ref for click. Cheaper than a screenshot. window: an id from list_windows, taskbar or desktop. find: only controls containing this text.", "window?:string find?:string"),
             Tool("read_text", "The whole text of the page or document in a window, including what is scrolled out of sight: use it to read web pages. find: only lines containing this; separate several with |. links: true lists the links with their addresses instead. offset continues a long page.", "window?:string find?:string links?:boolean offset?:integer"),
-            Tool("read_picture", "Read the text shown as pixels (games, images, videos, programs where read_screen finds nothing), each line with where to click it. window: an id, or x,y,width,height for part of the screen. find: only lines containing this; separate several with |.", "window?:string x?:integer y?:integer width?:integer height?:integer find?:string"),
+            Tool("read_picture", "Read the text shown as pixels (games, images, videos, programs where read_screen finds nothing), each line with where to click it. Without window or a part it reads the window you are working in (in a browser, just the page). window: an id, taskbar or desktop; or x,y,width,height for part of the screen. Lone large digits can be missed. find: only lines containing this; separate several with |.", "window?:string x?:integer y?:integer width?:integer height?:integer find?:string"),
+            Tool("status", "Whether Box is running, what the user has allowed, the screen size and whether the helpers are current. Call it first, or when something is refused or missing.", ""),
             Tool("ask_user", "Ask the user something and wait: a choice, a code, or for them to sign in inside Box (never ask for a password). choices: buttons to offer; without them they type an answer. If there is no answer yet, call again with wait: true.", "question?:string choices?:strings wait?:boolean"),
             Tool("notes", "Your own short notes about a program or website, kept between tasks. app alone reads them; add appends one. No app lists which exist. Record what would make next time faster; never passwords or personal details. open shows the notes for what it opens.", "app?:string add?:string"),
             Tool("notifications", "Recent Windows notifications of the Box account, newest first. find filters. The user must allow it.", "find?:string"),
@@ -437,15 +452,15 @@ static class Agent
             Tool("set_wallpaper", "Set the desktop background of the account Box uses. path: a picture file, or its web address.", "path:string"),
             Tool("download", "Download a web file to Downloads in one call, without a browser. It is not run. Programs and scripts need Commands and files.", "url:string name?:string"),
             Tool("apps", "Installed apps of the Box account. do: list (name filters), uninstall (a Store app or a winget id, for this account only) or install (a winget id or Store product id). Installing and removing asks the user.", "do:string name?:string"),
-            Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action (click, drag, scroll, type, key, open, window, arrange, wait_for, read_picture, settings, set_wallpaper or download) and that tool's arguments. In a game, one call can click, wait_for seen and return the new text. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
+            Tool("steps", "Do several actions in one call, stopping at the first error. Each step is an object with action and that tool's own arguments, as in [{\"action\":\"click\",\"name\":\"Deal\"},{\"action\":\"wait_for\",\"seen\":\"Hit|Stand\"}]. Actions: click, drag, scroll, type, key, open, window, arrange, wait_for, read_picture, settings, set_wallpaper, download. In a game, one call can click, wait_for seen and return the new text. screenshot: true sends one picture at the end.", "steps:array screenshot?:boolean"),
             Tool("click", "Click a control by name (no read_screen needed; waits up to 5 seconds for it), by ref from read_screen, or a position (x and y). A name that is no control is looked for as visible text, so words in games and images can be clicked by name. button: left (default), right or middle. double: true for a double click. keys: held while clicking, such as ctrl or shift. note: a few words on why, shown to the user beside your cursor (also on type, key, drag, scroll and open)." + After, "note?:string name?:string window?:string ref?:string x?:integer y?:integer button?:string double?:boolean keys?:string screenshot?:boolean"),
             Tool("drag", "Drag with the left button from x,y to to_x,to_y." + After, "x:integer y:integer to_x:integer to_y:integer note?:string screenshot?:boolean"),
             Tool("scroll", "Turn the mouse wheel over a control (name or ref) or at x,y. amount in notches, positive is up; with sideways: true, positive is right." + After, "name?:string window?:string ref?:string x?:integer y?:integer amount:integer sideways?:boolean note?:string screenshot?:boolean"),
             Tool("type", "Type text into whatever has focus in Box, or into the field given by name or ref (no click needed). clear: replace what is there. enter: press Enter after." + After, "text:string name?:string window?:string ref?:string clear?:boolean enter?:boolean note?:string screenshot?:boolean"),
             Tool("fill", "Fill in a whole form in one call. fields: objects with name (or ref) and text; each replaces what is in the field. submit: the name of a button to click afterwards.", "fields:array window?:string submit?:string screenshot?:boolean"),
-            Tool("key", "Press a key or combination, such as enter, ctrl+s, alt+f4 or win+r." + After, "keys:string note?:string screenshot?:boolean"),
+            Tool("key", "Press a key or combination, such as enter, esc, ctrl+s, alt+f4 or win+r. hold: keep it down that many milliseconds (up to 10000), as for walking in a game." + After, "keys:string hold?:integer note?:string screenshot?:boolean"),
             Tool("open", "Open a program, file, folder or web address in Box. read: true also returns the text once it has loaded (find filters it), so a web page takes one call." + After, "target:string arguments?:string read?:boolean find?:string note?:string screenshot?:boolean"),
-            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. For games and pictures: seen waits for words visible on screen (several separated by |, whichever comes first) and returns the text there, color (#RRGGBB) for that colour at x,y, changed: true for anything to change in x,y,width,height. read: true returns the visible text after color or changed too. window or x,y,width,height limits where it looks. Up to 60 seconds.", "gone?:boolean loaded?:boolean window?:string text?:string seen?:string color?:string changed?:boolean read?:boolean x?:integer y?:integer width?:integer height?:integer seconds?:integer screenshot?:boolean"),
+            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. For games and pictures: seen waits for words visible on screen (several separated by |, whichever comes first) and returns the text there. It matches whole words, ignoring case and punctuation (Bet does not match Bets), and returns at once if they are already showing, so choose words that are new, color (#RRGGBB) for that colour at x,y, changed: true for anything to change in x,y,width,height. read: true returns the visible text after color or changed too. window or x,y,width,height limits where it looks. Up to 60 seconds.", "gone?:boolean loaded?:boolean window?:string text?:string seen?:string color?:string changed?:boolean read?:boolean x?:integer y?:integer width?:integer height?:integer seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore, move (with x, y, width, height) or end (force a frozen program to quit, losing unsaved work; asks the user)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
             Tool("arrange", "Tile windows: the pointer drags each into place. windows: ids or parts of titles, in order left to right, top to bottom. layout: grid (default; 4 windows make 2x2), columns or rows. note: shown beside the pointer.", "windows:strings layout?:string note?:string screenshot?:boolean"),
@@ -586,7 +601,10 @@ static class Agent
             var one = new Message(step); one.Remove("screenshot"); one.Remove("brief");
             if (n < total) one["brief"] = true;
             var answer = Ask(one);
-            said.Append(n).Append(". ").Append(Text(one, "action")).Append(": ").Append(answer.ContainsKey("error") ? "ERROR " + answer["error"] : Text(answer, "text")).Append('\n');
+            // One line a step where nothing is worth saying: the advice about looking is needed once at most.
+            string told = answer.ContainsKey("error") ? "ERROR " + answer["error"] : Text(answer, "text");
+            if (n < total) told = told.Replace(" Windows and focus are as before, which is normal inside a page or a game; check with wait_for, read_picture or screenshot.", "");
+            said.Append(n).Append(". ").Append(Text(one, "action")).Append(": ").Append(told.TrimEnd()).Append('\n');
             if (answer.ContainsKey("error")) return new Message { { "error", "stopped at step " + n }, { "text", said.ToString() } };
         }
         if (Text(request, "screenshot") == "True")
@@ -609,6 +627,17 @@ static class Agent
             : name == "list_recipes" ? new Message { { "text", Recipes.List() } }
             : name == "read_recipe" ? new Message { { "text", Recipes.Read(Text(request, "name")) } }
             : Ask(request);
+        // A filled form needs one line and what came of it, not every click and key that went into it.
+        if (name == "fill" && !answer.ContainsKey("error") && parts != null)
+        {
+            string all = Text(answer, "text").TrimEnd();
+            int last = System.Text.RegularExpressions.Regex.Matches(all, @"(?m)^\d+\. ").Count;
+            int from = all.LastIndexOf("\n" + last + ". ", StringComparison.Ordinal);
+            var names = new List<string>();
+            var fields = request["fields"] as System.Collections.IEnumerable;
+            if (fields != null) foreach (object f in fields) if (f is Message) names.Add(Text((Message)f, "name") != "" ? Text((Message)f, "name") : Text((Message)f, "ref"));
+            answer["text"] = "Filled " + string.Join(", ", names) + (Text(request, "submit") != "" ? " and clicked " + Text(request, "submit") : "") + ".\n" + all.Substring(from < 0 ? 0 : from + 1);
+        }
         var content = new List<object>();
         Func<string, Message> words = delegate(string text) { return new Message { { "type", "text" }, { "text", text } }; };
         if (answer.ContainsKey("error")) content.Add(words(answer["error"].ToString()));
@@ -734,6 +763,7 @@ class AgentHost
         }
         if (Stopped) { Write("refused while stopped: " + words); return Agent.Error("The user stopped the agent in Box."); }
         if (action == "ask_user") return AskUser(request);
+        if (action == "status") return Status();
         if (action == "notes")
         {
             Write("action=notes app=" + Agent.Text(request, "app")); worked = true;
@@ -795,6 +825,26 @@ class AgentHost
     string NotesFolder { get { return Path.Combine(Path.GetDirectoryName(log), "notes"); } }
 
     Question question;
+
+    Message Status()
+    {
+        var said = new StringBuilder("Box is running, agent version " + AgentHost.Mine + ".\n");
+        var size = ToHands(new Message { { "action", "size" } }, "size");
+        if (size.ContainsKey("error")) said.Append("The helper inside Box is not answering: ").Append(size["error"]).Append('\n');
+        else
+        {
+            said.Append("Screen " + Agent.Text(size, "shot") + " in screenshot pixels.\n");
+            if (Agent.Text(size, "version") != Mine) said.Append("The helper inside Box is an older version, so newer tools will fail. Ask the user to click Update on Box's start screen and sign in to Box again.\n");
+        }
+        if (Stopped) said.Append("The user has stopped agents.\n"); else if (Paused) said.Append("The user has taken over; wait.\n");
+        Func<bool, string> on = b => b ? "on" : "off";
+        said.Append("Commands and files: " + on(CommandsOn) + ". Read notifications: " + on(Notifications ?? Extras.AgentNotices) + ". Resize Box: " + on(Extras.AgentResize)
+            + ".\nAsks the user before risky steps: " + on(Extras.AskFirst) + ", before sending messages: " + on(Extras.AskSend) + ".\nBox account: "
+            + (Account.InUse ? "its own, separate from the user's" : "the user's own, so its files and sign-ins are theirs") + ".");
+        return new Message { { "ok", true }, { "text", said.ToString() } };
+    }
+
+    static string Mine { get { return System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(3); } }
 
     // Waits up to a minute and a half, less than agents wait for a tool, and leaves the window up after that.
     Message AskUser(Message request)

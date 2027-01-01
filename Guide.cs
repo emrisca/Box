@@ -10,6 +10,14 @@ using Message = System.Collections.Generic.Dictionary<string, object>;
 
 static class Guide
 {
+    // What every agent is told when it connects.
+    public const string ForAgents = @"Box is a second Windows desktop with its own mouse and keyboard, which you drive while the user keeps theirs. Call done when the task is finished.
+Looking, cheapest first: read_screen lists the controls (click them by ref or name); read_text gives a whole web page or document, and find narrows it; read_picture reads words that are only pixels, as in games and images; screenshot is for what none of those can tell you, such as pictures and cards.
+Acting: click name and type name need no look first. steps does several things in one call, and fill does a whole form. After an action, wait for something to be there with wait_for (window or text for apps and pages, seen or color for games) instead of sleeping; loaded: true waits for the screen to settle.
+Shortcuts: open with read: true returns a page's text. To open a web address in a certain browser pass it as arguments. settings, apps, set_wallpaper and download replace clicking through windows.
+Positions are pixels of the full screenshot, and change if a window or the Box desktop is resized: look again after that.
+Use ask_user when only the user can decide or sign in, notes to remember what you learn about a program, and status when something is refused or a tool is missing. If Box is not available, try start_box. If the user takes over or stops you, wait and do not work around it.";
+
     public enum Step { Desktop, Password, AgentMode, Connect, Show, Done }
 
     public static Step Next(bool desktop, bool passwordBlocked, bool agent, string progress)

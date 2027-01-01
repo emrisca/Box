@@ -147,11 +147,21 @@ static partial class Desk
         return result;
     }
 
+    // The window being worked in: the one in front, unless that is a leftover with nothing to it (no title, or not
+    // a real window), and then the topmost real one.
+    static IntPtr Working()
+    {
+        var front = GetForegroundWindow();
+        if (front != IntPtr.Zero && Title(front) != "" && Title(front) != "Program Manager" && Real(front)) return front;
+        foreach (var w in Windows()) if (Real(w) && !IsIconic(w)) return w;
+        return front;
+    }
+
     static IntPtr Target(string window)
     {
         if (window == "taskbar") return FindWindow("Shell_TrayWnd", null);
         if (window == "desktop") return FindWindow("Progman", null);
-        if (window == "") return GetForegroundWindow();
+        if (window == "") return Working();
         return Find(window);   // an id from list_windows, or part of a title
     }
 
@@ -369,7 +379,7 @@ static partial class Desk
             {
                 foreach (var w in Windows())
                 {
-                    if (Title(w).IndexOf(title, StringComparison.OrdinalIgnoreCase) < 0 || (title == "" && w != GetForegroundWindow())) continue;
+                    if (Title(w).IndexOf(title, StringComparison.OrdinalIgnoreCase) < 0 || (title == "" && w != Working())) continue;
                     try { if (((string)Read(((long)w).ToString(), text, 1, false)["text"]).Contains("Nothing readable here") == false) return; }
                     catch (Exception) { }   // the window changed while it was being read
                 }
@@ -377,7 +387,8 @@ static partial class Desk
             Thread.Sleep(500);
         }
         while (clock.Elapsed.TotalSeconds < seconds);
-        throw new Exception("it did not appear within " + seconds + " seconds");
+        var looked = Working();
+        throw new Exception("it did not appear within " + seconds + " seconds" + (title == "" && text != "" ? "; looked for a control in \"" + Title(looked) + "\" (words that are only pixels need seen)" : ""));
     }
 
     // ------------------------------------------------------------ commands and files

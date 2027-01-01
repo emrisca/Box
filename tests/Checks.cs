@@ -22,6 +22,7 @@ static class Checks
         Layout();
         Pictures();
         Commands();
+        FreshAgent();
         NewThings();
         Switches();
         if (Array.IndexOf(args, "--ui") >= 0)
@@ -178,6 +179,17 @@ static class Checks
         Desk.Run(new Dictionary<string, object> { { "command", "Start-Sleep 60" }, { "background", true } }, 10);
         var stopped = (string)Desk.Run(new Dictionary<string, object> { { "job", 2 }, { "stop", true } }, 10)["text"];
         Check(stopped.Contains("ended"), "it can be stopped: " + stopped);
+    }
+
+    // What a newcomer to the tools tripped on.
+    static void FreshAgent()
+    {
+        Check(Agent.Parse("escape").Count == 1 && Agent.Parse("return").Count == 1 && Agent.Parse("control+pgdn").Count == 2, "the other names of keys");
+        var paragraph = new string('a', 900) + " the tower is 330 m tall " + new string('b', 900);
+        var cut = Desk.Snippet(paragraph, new[] { "330 m" });
+        Check(cut.Contains("330 m") && cut.Length < 300 && cut.StartsWith("..."), "a long paragraph is cut around what was looked for: " + cut.Length);
+        Check(Desk.Snippet("short line 330 m", new[] { "330" }) == "short line 330 m", "short lines are left alone");
+        foreach (string word in new[] { "read_picture", "seen", "status", "steps" }) Check(Guide.ForAgents.Contains(word), "agents are told about " + word);
     }
 
     static void NewThings()

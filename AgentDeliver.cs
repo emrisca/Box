@@ -23,7 +23,7 @@ static partial class Desk
         return Apart(delegate
         {
             var root = AutomationElement.FromHandle(handle);
-            var said = new StringBuilder("Window: " + Title(handle) + "\n");
+            var said = new StringBuilder("Window: " + Title(handle) + " (id " + (long)handle + ")\n");
             if (links)
             {
                 var keep = new CacheRequest();
@@ -42,15 +42,20 @@ static partial class Desk
                 if (seen.Count == 0) said.Append("No links found.\n");
                 return new Message { { "ok", true }, { "text", said.ToString() } };
             }
-            string text = "";
+            // A browser keeps the pages of its other tabs around too: only what is on screen counts, if anything is.
+            string text = "", page = ""; bool showing = false;
             foreach (AutomationElement e in root.FindAll(TreeScope.Subtree, new PropertyCondition(AutomationElement.IsTextPatternAvailableProperty, true)))
             {
                 var kind = e.Current.ControlType;
                 if (kind != ControlType.Document && kind != ControlType.Edit) continue;
                 if (IsPasswordBox(e)) continue;
+                bool visible = !e.Current.IsOffscreen && !e.Current.BoundingRectangle.IsEmpty;
+                if (showing && !visible) continue;
                 var found = ((TextPattern)e.GetCurrentPattern(TextPattern.Pattern)).DocumentRange.GetText(600000);
-                if (found.Length > text.Length) text = found;
+                if (found.Length == 0) continue;
+                if ((visible && !showing) || found.Length > text.Length) { text = found; page = kind == ControlType.Document ? Short(e.Current.Name ?? "") : ""; showing = visible; }
             }
+            if (page != "") said.Append("Page: ").Append(page).Append('\n');
             if (text == "") return new Message { { "ok", true }, { "text", said + "No document text here. Use read_screen or screenshot." } };
             // Icons come through as placeholder characters, and rows of them as bare separators.
             text = Regex.Replace(text.Replace("\uFFFC", "").Replace("\u200B", "").Replace("\u2060", "").Replace("\r\n", "\n"), "^[ \t/#\u2022]*(\n|$)", "", RegexOptions.Multiline);
@@ -70,6 +75,25 @@ static partial class Desk
         return IsSecret(e.GetUpdatedCache(keep));
     }
 
+    // A paragraph is one line however long it is: keep only the parts around what was looked for.
+    public static string Snippet(string line, string[] wanted)
+    {
+        if (line.Length <= 300) return line;
+        var kept = new StringBuilder();
+        int end = 0, parts = 0;
+        while (parts < 4)
+        {
+            int at = -1;
+            foreach (var w in wanted) { int i = line.IndexOf(w.Trim(), end, StringComparison.OrdinalIgnoreCase); if (i >= 0 && (at < 0 || i < at)) at = i; }
+            if (at < 0) break;
+            int from = Math.Max(end, at - 100);
+            end = Math.Min(line.Length, at + 140);
+            kept.Append(from > 0 ? "..." : "").Append(line, from, end - from);
+            parts++;
+        }
+        return parts == 0 ? line.Substring(0, 300) + "..." : kept.ToString() + (end < line.Length ? "..." : "");
+    }
+
     // The lines containing find, with two lines either side of each.
     static string Lines(string text, string find)
     {
@@ -77,6 +101,7 @@ static partial class Desk
         var said = new StringBuilder();
         int shown = -1;
         var wanted = find.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < lines.Length; i++) lines[i] = Snippet(lines[i], wanted);
         for (int i = 0; i < lines.Length; i++)
         {
             if (!Array.Exists(wanted, w => lines[i].IndexOf(w.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)) continue;
@@ -86,6 +111,7 @@ static partial class Desk
                 said.Append(lines[k]).Append('\n');
                 shown = k;
             }
+            if (said.Length > 6000) { said.Append("(more matches; use more exact words)\n"); break; }
         }
         return said.Length == 0 ? "\"" + find + "\" is not in the text." : said.ToString();
     }

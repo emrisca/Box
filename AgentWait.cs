@@ -28,7 +28,8 @@ static partial class Desk
         string found = "";
         if (color == "" && !changed && words.Length == 0) throw new ArgumentException("give seen, color or changed");
         var screen = new Rectangle(System.Drawing.Point.Empty, Agent.Desktop_().Size);
-        var part = screen;
+        // words are looked for where read_picture would read them; colours and changes anywhere on the screen
+        var part = words.Length > 0 ? Rectangle.Intersect(screen, Looking()) : screen;
         if (Agent.Text(m, "window") != "") part = Rectangle.Intersect(screen, Seen(Target(Agent.Text(m, "window"))));
         else if (Agent.Text(m, "width") != "")
             part = Rectangle.Intersect(screen, new Rectangle((int)(Agent.Number(m, "x") / scale), (int)(Agent.Number(m, "y") / scale),
@@ -42,6 +43,7 @@ static partial class Desk
         }
         if (changed) before = Grab(part);
         var until = DateTime.Now.AddSeconds(seconds);
+        string showing = "";
         try
         {
             do
@@ -58,6 +60,7 @@ static partial class Desk
                     {
                         var lines = OnScreen(part);
                         var hit = Array.Find(words, w => Spots(lines, w).Count > 0);
+                        showing = string.Join(" | ", lines.ConvertAll(l => l.Text));
                         there = hit != null; found = hit == null ? "" : hit.Trim();
                     }
                     if (there != gone) return found;
@@ -67,7 +70,8 @@ static partial class Desk
             while (DateTime.Now < until);
         }
         finally { if (before != null) before.Dispose(); }
-        throw new Exception("it did not happen within " + seconds + " seconds");
+        throw new Exception("it did not happen within " + seconds + " seconds"
+            + (showing == "" ? "" : ". Words showing now: " + (showing.Length > 600 ? showing.Substring(0, 600) + "..." : showing)));
     }
 
     static Bitmap Grab(Rectangle part)

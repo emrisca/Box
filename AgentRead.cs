@@ -45,6 +45,23 @@ static partial class Desk
         // small text reads much better at twice the size, as far as Windows accepts
         double grow = Math.Min(2.0, (double)OcrEngine.MaxImageDimension / Math.Max(picture.Width, picture.Height));
         int width = Math.Max(1, (int)(picture.Width * grow)), height = Math.Max(1, (int)(picture.Height * grow));
+        var found = Recognise(engine, Pixels(picture, width, height), width, height, grow);
+        // Large outlined numbers on a busy background (a score, a hand total) are often missed the first time.
+        // Read once more with only the near-white lettering kept, and take the numbers that were not there.
+        byte[] light;
+        using (var ink = Ink(picture)) light = Pixels(ink, width, height);
+        var more = new List<Word>();
+        foreach (var line in Recognise(engine, light, width, height, grow))
+            foreach (var word in line.Parts)
+                if (System.Text.RegularExpressions.Regex.IsMatch(word.Text, @"^[$€£]?\d[\d,.:%]*$")
+                    && !found.Exists(had => had.Parts.Exists(p => p.Box.IntersectsWith(word.Box) && System.Text.RegularExpressions.Regex.IsMatch(p.Text, @"\d"))))
+                    more.Add(new Word { Text = word.Text, Box = word.Box, Parts = new List<Word> { word } });
+        found.AddRange(more);
+        return found;
+    }
+
+    static byte[] Pixels(Bitmap picture, int width, int height)
+    {
         var pixels = new byte[width * height * 4];
         using (var big = new Bitmap(width, height, PixelFormat.Format32bppArgb))
         {
@@ -57,6 +74,29 @@ static partial class Desk
             Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
             big.UnlockBits(data);
         }
+        return pixels;
+    }
+
+    // Black where the picture is nearly white, white everywhere else.
+    static Bitmap Ink(Bitmap picture)
+    {
+        var copy = picture.Clone(new Rectangle(0, 0, picture.Width, picture.Height), PixelFormat.Format32bppArgb);
+        var data = copy.LockBits(new Rectangle(0, 0, copy.Width, copy.Height), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        var line = new int[copy.Width];
+        for (int y = 0; y < copy.Height; y++)
+        {
+            var at = new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride);
+            Marshal.Copy(at, line, 0, line.Length);
+            for (int x = 0; x < line.Length; x++)
+                line[x] = (line[x] & 0xFF) > 190 && ((line[x] >> 8) & 0xFF) > 190 && ((line[x] >> 16) & 0xFF) > 190 ? unchecked((int)0xFF000000) : -1;
+            Marshal.Copy(line, 0, at, line.Length);
+        }
+        copy.UnlockBits(data);
+        return copy;
+    }
+
+    static List<Word> Recognise(OcrEngine engine, byte[] pixels, int width, int height, double grow)
+    {
         var found = new List<Word>();
         using (var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, width, height, BitmapAlphaMode.Ignore))
         {
@@ -105,6 +145,37 @@ static partial class Desk
         return exact.Count > 0 ? exact : found;
     }
 
+    // The part of the screen being worked in: the window in use, and in a browser only the web page, so that
+    // toolbars, tabs and the taskbar do not come with every reading.
+    static Rectangle Looking()
+    {
+        var screen = new Rectangle(System.Drawing.Point.Empty, Agent.Desktop_().Size);
+        var window = Working();
+        if (window == IntPtr.Zero) return screen;
+        var whole = Rectangle.Intersect(screen, Seen(window));
+        if (whole.Width < 100 || whole.Height < 80) return screen;
+        int id; GetWindowThreadProcessId(window, out id);
+        try
+        {
+            using (var p = System.Diagnostics.Process.GetProcessById(id))
+                if (!System.Text.RegularExpressions.Regex.IsMatch(p.ProcessName, "^(librewolf|firefox|chrome|msedge|brave|opera|vivaldi)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return whole;
+            if (Frozen(window)) return whole;
+            return Apart(delegate
+            {
+                foreach (System.Windows.Automation.AutomationElement e in System.Windows.Automation.AutomationElement.FromHandle(window).FindAll(System.Windows.Automation.TreeScope.Descendants,
+                    new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Document)))
+                {
+                    var b = e.Current.BoundingRectangle;
+                    if (e.Current.IsOffscreen || b.IsEmpty) continue;
+                    var page = Rectangle.Intersect(whole, new Rectangle((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height));
+                    if (page.Width > whole.Width / 2 && page.Height > whole.Height / 2) return page;
+                }
+                return whole;
+            });
+        }
+        catch (Exception) { return whole; }
+    }
+
     static List<Word> OnScreen(Rectangle part)
     {
         using (var picture = new Bitmap(part.Width, part.Height, PixelFormat.Format32bppArgb))
@@ -150,7 +221,8 @@ static partial class Desk
     {
         var screen = new Rectangle(System.Drawing.Point.Empty, Agent.Desktop_().Size);
         var part = screen;
-        if (Agent.Text(m, "window") != "")
+        if (Agent.Text(m, "window") == "" && Agent.Text(m, "width") == "") part = Rectangle.Intersect(screen, Looking());
+        else if (Agent.Text(m, "window") != "")
         {
             var w = Target(Agent.Text(m, "window"));
             if (!IsWindow(w)) throw new ArgumentException("no window has that id; use list_windows");

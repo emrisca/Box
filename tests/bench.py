@@ -619,6 +619,19 @@ def first_run_demo(a):
             a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
 
 
+def newcomer(a):
+    """status says what is allowed; keys can be held; a late word times out saying what was there instead."""
+    said = a("status")
+    assert "Commands and files: off" in said and "older version" not in said and "Screen " in said, said
+    a("click", name="Notes")
+    a("key", keys="x", hold=700)
+    assert not a.error and state().get("notes", "").startswith("x"), state().get("notes")
+    said = a("wait_for", seen="words that never come", seconds=2)
+    assert a.error and "Words showing now" in said, said
+    said = a("key", keys="escape")
+    assert not a.error, said
+
+
 def press(button, shots):
     """Waits for Box's Allow/Deny window on your desktop and presses one of its buttons."""
     import ctypes
@@ -675,7 +688,7 @@ def real_popups(a):
     expect("sent", "asked first")
 
 
-TASKS = [game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+TASKS = [newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 

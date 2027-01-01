@@ -90,7 +90,7 @@ static partial class Desk
     // The names shown in the front window. Password fields are left out.
     public static List<string> Words()
     {
-        var handle = GetForegroundWindow();
+        var handle = Working();
         if (handle == IntPtr.Zero || Frozen(handle)) return new List<string>();
         try
         {
