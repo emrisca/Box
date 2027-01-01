@@ -10,3 +10,4 @@ tests/dev/
 tests/agent.log
 tests/agent-replay/
 __pycache__/
+dist/

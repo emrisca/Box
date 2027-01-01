@@ -472,6 +472,8 @@ def main(names):
         sum(r[2] for r in results), sum(r[3] for r in results), sum(r[4] for r in results),
         sum(r[1] == "ok" for r in results), len(results)))
     json.dump(results, open(os.path.join(HERE, "last.json"), "w"))
+    if any(r[1] != "ok" for r in results):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
