@@ -10,6 +10,7 @@ using System.Windows.Forms;
 class Question : Form
 {
     public const string Caption = "Box asks";
+    public string Words; public List<string> Choices;
     public readonly ManualResetEvent Settled = new ManualResetEvent(false);
     public volatile string Answer;   // null while open, and when closed without an answer
 
@@ -54,6 +55,9 @@ class Question : Form
 
     void Reply(string words) { Answer = words; Close(); }
 
+    // An answer from elsewhere, as from the phone viewer.
+    public void From(string words) { try { if (IsHandleCreated) BeginInvoke(new Action(delegate { Reply(words); })); } catch (InvalidOperationException) { } }
+
     // Closes it from any thread, as when you stop the agent.
     public void Withdraw() { try { if (IsHandleCreated) BeginInvoke(new Action(Close)); } catch (InvalidOperationException) { } }
 
@@ -71,6 +75,7 @@ class Question : Form
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         ready.WaitOne(10000);
+        if (window != null) { window.Words = question; window.Choices = choices; }
         return window;
     }
 }

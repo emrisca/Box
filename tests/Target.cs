@@ -103,6 +103,32 @@ static class Target
             e.SuppressKeyPress = true; sent.Items.Add(message.Text); Set("sent", message.Text); message.Text = "";
         };
 
+        if (args.Length > 0 && args[0] == "beep")   // plays a tone for a few seconds
+        {
+            var tone = new System.IO.MemoryStream(); var to = new System.IO.BinaryWriter(tone);
+            int samples = 44100 * 6;
+            to.Write(System.Text.Encoding.ASCII.GetBytes("RIFF")); to.Write(36 + samples * 2); to.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));
+            to.Write(16); to.Write((short)1); to.Write((short)1); to.Write(44100); to.Write(88200); to.Write((short)2); to.Write((short)16);
+            to.Write(System.Text.Encoding.ASCII.GetBytes("data")); to.Write(samples * 2);
+            for (int i = 0; i < samples; i++) to.Write((short)(6000 * Math.Sin(i * 2 * Math.PI * 440 / 44100)));
+            tone.Position = 0;
+            var speaker = new Form { Text = "Box beep", StartPosition = FormStartPosition.Manual, Location = new Point(700, 500), ClientSize = new Size(200, 80) };
+            speaker.Shown += delegate { new System.Media.SoundPlayer(tone).Play(); };
+            Application.Run(speaker);
+            return;
+        }
+        if (args.Length > 0 && args[0] == "late")   // a window that turns up on its own, over the main one
+        {
+            var late = new Form { Text = "Box surprise", StartPosition = FormStartPosition.Manual, Location = new Point(40, 20), ClientSize = new Size(900, 600), TopMost = true };
+            var press = new Button { Text = "Surprise" }; press.SetBounds(200, 200, 500, 300); late.Controls.Add(press);
+            press.Click += delegate { Set("surprise", "clicked"); };
+            var wait = new Timer { Interval = 7000 };
+            wait.Tick += delegate { wait.Stop(); late.Show(); };
+            wait.Start();
+            var keeper = new ApplicationContext(); late.FormClosed += delegate { keeper.ExitThread(); };
+            Application.Run(keeper);
+            return;
+        }
         if (args.Length > 0 && args[0] == "game")   // words and shapes that are only pixels
         {
             var game = new Form { Text = "Box game", StartPosition = FormStartPosition.Manual, Location = new Point(60, 60), ClientSize = new Size(600, 360), BackColor = Color.Black };

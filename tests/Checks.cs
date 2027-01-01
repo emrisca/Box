@@ -24,6 +24,8 @@ static class Checks
         Commands();
         FreshAgent();
         ScriptsAndPictures();
+        Viewer();
+        Sounds();
         NewThings();
         Switches();
         if (Array.IndexOf(args, "--ui") >= 0)
@@ -180,6 +182,45 @@ static class Checks
         Desk.Run(new Dictionary<string, object> { { "command", "Start-Sleep 60" }, { "background", true } }, 10);
         var stopped = (string)Desk.Run(new Dictionary<string, object> { { "job", 2 }, { "stop", true } }, 10)["text"];
         Check(stopped.Contains("ended"), "it can be stopped: " + stopped);
+    }
+
+    static void Sounds()
+    {
+        var audio = new byte[48000 * 8];
+        Check(Desk.Peak(audio) == 0, "silence has no peak");
+        BitConverter.GetBytes(-0.5f).CopyTo(audio, 800);
+        var wav = Desk.Wav(audio);
+        Check(Desk.Peak(audio) == 0.5f && wav.Length == 44 + 48000 * 4 && BitConverter.ToInt16(wav, 44 + 400) == -16383, "sound is measured and written as a WAV: " + wav.Length);
+    }
+
+    // The phone viewer over this PC's own loopback, with pretend Box behind it.
+    static void Viewer()
+    {
+        var done = new List<string>();
+        var key = RemoteView.NewKey();
+        Check(key.Length == 32 && key != RemoteView.NewKey() && RemoteView.Hash(key) != key, "a long random key, kept as a hash");
+        using (var view = new RemoteView(System.Net.IPAddress.Loopback, 0, RemoteView.Hash(key), () => new byte[] { 1, 2, 3 },
+            () => new Dictionary<string, object> { { "doing", "Agent ready" } }, (what, text) => done.Add(what + " " + text)))
+        {
+            Func<string, string, string, string, Tuple<int, string>> ask = (method, path, used, body) =>
+            {
+                var request = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("http://127.0.0.1:" + view.Listening + path);
+                request.Method = method; request.Proxy = null; request.KeepAlive = false;
+                request.ServicePoint.Expect100Continue = false;
+                if (used != null) request.Headers["X-Box-Key"] = used;
+                if (body != null) using (var to = request.GetRequestStream()) { var bytes = System.Text.Encoding.UTF8.GetBytes(body); to.Write(bytes, 0, bytes.Length); }
+                try { using (var reply = (System.Net.HttpWebResponse)request.GetResponse()) return Tuple.Create((int)reply.StatusCode, new StreamReader(reply.GetResponseStream()).ReadToEnd()); }
+                catch (System.Net.WebException e) { return Tuple.Create((int)((System.Net.HttpWebResponse)e.Response).StatusCode, ""); }
+            };
+            var page = ask("GET", "/", null, null);
+            Check(page.Item1 == 200 && page.Item2.Contains("Take over") && !page.Item2.Contains(key), "the page needs no key and holds none");
+            Check(ask("GET", "/state", null, null).Item1 == 403 && ask("GET", "/picture", "nope", null).Item1 == 403 && ask("POST", "/act", null, "{\"do\":\"stop\"}").Item1 == 403 && done.Count == 0, "nothing else without the key");
+            Check(ask("GET", "/state", key, null).Item2.Contains("Agent ready") && ask("GET", "/picture", key, null).Item1 == 200, "state and picture with it");
+            Check(ask("POST", "/act", key, "{\"do\":\"stop\"}").Item1 == 200 && ask("POST", "/act", key, "{\"do\":\"answer\",\"text\":\"Blue\"}").Item1 == 200 && string.Join("|", done) == "stop |answer Blue", "buttons and answers arrive: " + string.Join("|", done));
+            Check(ask("POST", "/act", key, "{\"do\":\"click\"}").Item1 == 400 && ask("GET", "/nothing", key, null).Item1 == 404, "nothing else can be asked for");
+            for (int i = 0; i < 12; i++) ask("GET", "/state", "wrong", null);
+            Check(ask("GET", "/state", key, null).Item1 == 429, "many wrong keys lock it for a minute");
+        }
     }
 
     static void ScriptsAndPictures()

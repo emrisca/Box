@@ -22,6 +22,7 @@ static partial class Desk
     // Returns the phrase that showed up, when words were waited for; several are separated by |.
     public static string WaitForPicture(Message m, double scale, int seconds)
     {
+        if (Agent.Text(m, "sound") == "True") { WaitForSound(Agent.Text(m, "gone") == "True", seconds); return ""; }
         bool gone = Agent.Text(m, "gone") == "True", changed = Agent.Text(m, "changed") == "True";
         string color = Agent.Text(m, "color");
         var words = Agent.Text(m, "seen").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);

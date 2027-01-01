@@ -401,9 +401,40 @@ static class Desktop
         // Only this button pauses the agent: clicking or typing in Box does not.
         var take = new Pill(scale, 92);
         take.Click += delegate { host.Paused = !host.Paused; if (host.Paused) host.Release(); };
+        // The phone viewer follows its switch, which the start screen (another process) flips.
+        RemoteView remote = null; string remoteFor = "";
         var look = new System.Windows.Forms.Timer { Interval = 500 };
         look.Tick += delegate
         {
+            var at = Extras.Remote == "" ? null : RemoteView.Address();
+            string wantedRemote = at == null ? "" : at + " " + Extras.Remote;
+            if (wantedRemote != remoteFor)
+            {
+                remoteFor = wantedRemote;
+                if (remote != null) { remote.Dispose(); remote = null; }
+                if (at != null)
+                    try
+                    {
+                        remote = new RemoteView(at, RemoteView.Port, Extras.Remote, host.Peek,
+                            delegate
+                            {
+                                bool working = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
+                                return new System.Collections.Generic.Dictionary<string, object> {
+                                    { "doing", host.Stopped ? "Agent stopped" : host.Paused ? "You have control" : working ? host.Doing : host.HasHands ? "Agent ready" : "Agent not ready" },
+                                    { "paused", host.Paused }, { "stopped", host.Stopped }, { "question", host.Asking }, { "choices", host.Offered } };
+                            },
+                            delegate(string what, string text)
+                            {
+                                if (what == "takeover") { host.Paused = true; host.Release(); }
+                                else if (what == "handback") host.Paused = false;
+                                else if (what == "stop") { host.Stopped = true; host.Release(); }
+                                else if (what == "allow") host.Stopped = false;
+                                else host.Reply(text);
+                            });
+                        Log("phone viewer on " + at);
+                    }
+                    catch (Exception e) { Log("phone viewer could not start: " + e.Message); }
+            }
             bool busy = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
             bool hidden = (form.IsParked || form.WindowState == FormWindowState.Minimized) && Extras.MiniView;
             if (!hidden) dismissed = false;
@@ -439,7 +470,7 @@ static class Desktop
             stop.Say(host.Stopped ? "Allow" : "Stop", host.Stopped ? warn : busy ? Color.FromArgb(255, 120, 100) : dim, null, host.Stopped);
         };
         look.Start();
-        form.Disposed += delegate { look.Dispose(); if (mini != null) mini.Close(); };
+        form.Disposed += delegate { look.Dispose(); if (mini != null) mini.Close(); if (remote != null) remote.Dispose(); };
         foreach (Control c in form.Controls)
             if (c is Panel && c.Dock == DockStyle.Top)
             {

@@ -133,6 +133,7 @@ static partial class Agent
         var screen = Agent.Desktop_();
         int px = (int)Math.Round(Number(m, x) / Scale()), py = (int)Math.Round(Number(m, y) / Scale());
         if (px < 0 || py < 0 || px >= screen.Width || py >= screen.Height) throw new ArgumentException("that position is outside the screen");
+        if (x == "x") Desk.MustBeAsSeen(new Point(px, py));
         string what = Text(m, "action") == "scroll" ? "Scrolling" : Text(m, "action") == "drag" ? "Dragging" : "Clicking";
         Pointer.Glide(new Point(px, py), Caption(m, what), Rectangle.Empty);
     }
@@ -150,6 +151,14 @@ static partial class Agent
     static Message Do(Message m)
     {
         string action = Text(m, "action");
+        // Whatever the agent is told next is what it acts on: note where the windows are when that is said.
+        bool looked = Text(m, "quiet") != "True" && " screenshot read_screen read_text read_picture find_pictures list_windows click drag scroll type key open window arrange wait_for settings ".IndexOf(" " + action + " ") >= 0;
+        try { return DoIt(m, action); }
+        finally { if (looked) Desk.Remember(); }
+    }
+
+    static Message DoIt(Message m, string action)
+    {
         Pointer.On = Text(m, "cursor") != "False";
         Pointer.Brisk = Text(m, "brief") == "True";
         if (" click drag scroll type key open window arrange ".IndexOf(" " + action + " ") < 0) return Act(m);
@@ -243,14 +252,15 @@ static partial class Agent
             case "title": return new Message { { "name", Desk.TitleOf(new IntPtr(long.Parse(Text(m, "id")))) } };
             case "read_picture": return Desk.ReadPicture(m, Scale());
             case "grab": return Desk.Crop(m, Scale());
+            case "listen": return Desk.Listen(m);
             case "find_pictures": return Desk.FindPictures(m, Scale());
             case "notifications": return new Message { { "ok", true }, { "text", Notices.Read(Text(m, "find")) } };
             case "arrange": return Desk.Arrange(m, Scale());
             case "wait_for":
-                if (Text(m, "color") != "" || Text(m, "seen") != "" || Text(m, "png") != "" || Text(m, "changed") == "True")
+                if (Text(m, "color") != "" || Text(m, "seen") != "" || Text(m, "png") != "" || Text(m, "changed") == "True" || Text(m, "sound") == "True")
                 {
                     string hit = Desk.WaitForPicture(m, Scale(), Seconds(m));
-                    string told = Text(m, "changed") == "True" ? "It changed." : Text(m, "gone") == "True" ? "It is gone." : hit == "" ? "It is there." : "Seen: " + hit;
+                    string told = Text(m, "sound") == "True" ? (Text(m, "gone") == "True" ? "It is quiet." : "Sound is playing.") : Text(m, "changed") == "True" ? "It changed." : Text(m, "gone") == "True" ? "It is gone." : hit == "" ? "It is there." : "Seen: " + hit;
                     // what the screen says now comes with it, so no second call is needed to look
                     if (Text(m, "read") == "True" || (Text(m, "seen") != "" && Text(m, "read") != "False"))
                     {
@@ -448,6 +458,7 @@ static partial class Agent
             Tool("status", "Whether Box is running, what the user has allowed, the screen size and whether the helpers are current. Call it first, or when something is refused or missing.", ""),
             Tool("script", "Saved scripts: run a task again in one call, with no looking in between. do: list, run (name, with: values for its {blanks}), save (name, steps, about), show or delete. Steps are those of the steps tool, plus: {action:\"if\",test:{..},then:[..],else:[..]}, {action:\"repeat\",times:5,until:{..},steps:[..]} (or while), {action:\"check\",test:{..},message:..}, {action:\"stop\"}, {action:\"run_script\",name:..}. A test is one of seen (words on screen), control (a control containing this text), window, color with x,y, picture, or number:{x,y,width,height} with at_least, at_most or is; not: true turns it round; seconds waits for it. A step with optional: true may fail; tell: true returns its text. After doing something that will come up again, save it as a script.", "do:string name?:string about?:string steps?:array with?:object"),
             Tool("picture", "Save a small piece of the screen (an icon, a card corner, a game piece) under a name, to find later: click picture, wait_for picture, read_picture pictures: [names] lists where each shows. do: save (name, x, y, width, height), list or delete. Matching is at the same size, so it stops working if the window or zoom changes.", "do:string name?:string x?:integer y?:integer width?:integer height?:integer"),
+            Tool("listen", "Listen to what Box is playing for a few seconds (up to 60): says whether there was sound. save: a name, to keep it as a WAV file in the drop box for the user.", "seconds?:integer save?:string"),
             Tool("ask_user", "Ask the user something and wait: a choice, a code, or for them to sign in inside Box (never ask for a password). choices: buttons to offer; without them they type an answer. If there is no answer yet, call again with wait: true.", "question?:string choices?:strings wait?:boolean"),
             Tool("notes", "Your own short notes about a program or website, kept between tasks. app alone reads them; add appends one. No app lists which exist. Record what would make next time faster; never passwords or personal details. open shows the notes for what it opens.", "app?:string add?:string"),
             Tool("notifications", "Recent Windows notifications of the Box account, newest first. find filters. The user must allow it.", "find?:string"),
@@ -465,7 +476,7 @@ static partial class Agent
             Tool("fill", "Fill in a whole form in one call. fields: objects with name (or ref) and text; each replaces what is in the field. submit: the name of a button to click afterwards.", "fields:array window?:string submit?:string screenshot?:boolean"),
             Tool("key", "Press a key or combination, such as enter, esc, ctrl+s, alt+f4 or win+r. hold: keep it down that many milliseconds (up to 10000), as for walking in a game." + After, "keys:string hold?:integer note?:string screenshot?:boolean"),
             Tool("open", "Open a program, file, folder or web address in Box. read: true also returns the text once it has loaded (find filters it), so a web page takes one call." + After, "target:string arguments?:string read?:boolean find?:string note?:string screenshot?:boolean"),
-            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. For games and pictures: seen waits for words visible on screen (several separated by |, whichever comes first) and returns the text there. It matches whole words, ignoring case and punctuation (Bet does not match Bets), and returns at once if they are already showing, so choose words that are new, color (#RRGGBB) for that colour at x,y, changed: true for anything to change in x,y,width,height. read: true returns the visible text after color or changed too. window or x,y,width,height limits where it looks. Up to 60 seconds.", "gone?:boolean loaded?:boolean picture?:string window?:string text?:string seen?:string color?:string changed?:boolean read?:boolean x?:integer y?:integer width?:integer height?:integer seconds?:integer screenshot?:boolean"),
+            Tool("wait_for", "Wait until a window whose title contains window appears, or a control containing text appears (in that window, or the front one). gone: true waits for it to disappear instead. Prefer this to guessing a number of seconds: it returns as soon as the thing is there. loaded: true then waits until the screen stops changing, for pages that are still loading. For games and pictures: seen waits for words visible on screen (several separated by |, whichever comes first) and returns the text there. It matches whole words, ignoring case and punctuation (Bet does not match Bets), and returns at once if they are already showing, so choose words that are new, color (#RRGGBB) for that colour at x,y, changed: true for anything to change in x,y,width,height, sound: true for something to play (with gone: true, for quiet). read: true returns the visible text after color or changed too. window or x,y,width,height limits where it looks. Up to 60 seconds.", "gone?:boolean sound?:boolean loaded?:boolean picture?:string window?:string text?:string seen?:string color?:string changed?:boolean read?:boolean x?:integer y?:integer width?:integer height?:integer seconds?:integer screenshot?:boolean"),
             Tool("list_windows", "List the open windows with their ids and positions.", ""),
             Tool("window", "Act on a window by id. do: focus, close, minimize, maximize, restore, move (with x, y, width, height) or end (force a frozen program to quit, losing unsaved work; asks the user)." + After, "id:string do:string x?:integer y?:integer width?:integer height?:integer screenshot?:boolean"),
             Tool("arrange", "Tile windows: the pointer drags each into place. windows: ids or parts of titles, in order left to right, top to bottom. layout: grid (default; 4 windows make 2x2), columns or rows. note: shown beside the pointer.", "windows:strings layout?:string note?:string screenshot?:boolean"),
@@ -928,6 +939,7 @@ class AgentHost
             case "drag": return "Dragging";
             case "wait_for": return "Waiting";
             case "notifications": return "Reading notifications";
+            case "listen": return "Listening";
             case "screenshot": case "read_screen": case "read_text": case "read_picture": case "list_windows": return "Looking";
             default: return "Working";
         }
@@ -998,6 +1010,11 @@ class AgentHost
     }
 
     // A half size picture for the mini view. It is yours, not the agent's: not logged, and no help to "changed".
+    // For the phone viewer: the question waiting for you, if any.
+    public string Asking { get { var q = question; return q == null || q.Settled.WaitOne(0) ? "" : q.Words; } }
+    public System.Collections.Generic.List<string> Offered { get { var q = question; return q == null ? new System.Collections.Generic.List<string>() : q.Choices; } }
+    public void Reply(string words) { var q = question; if (q != null && words.Trim() != "" && (q.Choices.Count == 0 || q.Choices.Contains(words))) q.From(words); }
+
     public byte[] Peek()
     {
         // The picture is yours, so it never makes the agent queue behind it: skip this one if it is busy.

@@ -678,6 +678,38 @@ def pictures(a):
     assert a.error, "a plain patch was accepted"
 
 
+def stale_click(a):
+    """A click by position is refused when a window has turned up there since the last look."""
+    a("open", target=TARGET, arguments="late")
+    s = a("read_screen", window="Box bench")
+    x, y = a.at(s, "Save")
+    time.sleep(7)
+    said = a("click", x=x, y=y)
+    assert a.error and "since you last looked" in said and "Box surprise" in said, said
+    assert state().get("surprise") is None, "the click went through"
+    a("click", x=x, y=y)
+    assert not a.error, "a second click, now informed, is refused too"
+    for line in a("list_windows").splitlines():
+        if "Box surprise" in line:
+            a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
+
+
+def hearing(a):
+    """Sound is noticed, saved, waited for, and so is quiet."""
+    a("open", target=TARGET, arguments="beep")
+    said = a("wait_for", sound=True, seconds=8)
+    assert not a.error and "playing" in said, said
+    said = a("listen", seconds=2, save="bench-tone")
+    assert "Sound was playing" in said and "bench-tone.wav" in said, said
+    said = a("wait_for", sound=True, gone=True, seconds=20)
+    assert not a.error and "quiet" in said, said
+    assert "Nothing was playing" in a("listen", seconds=1)
+    os.remove(os.path.join(os.environ["PUBLIC"], "Documents", "Box Drop", "out", "bench-tone.wav"))
+    for line in a("list_windows").splitlines():
+        if "Box beep" in line:
+            a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
+
+
 def press(button, shots):
     """Waits for Box's Allow/Deny window on your desktop and presses one of its buttons."""
     import ctypes
@@ -734,7 +766,7 @@ def real_popups(a):
     expect("sent", "asked first")
 
 
-TASKS = [scripts, pictures, newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+TASKS = [stale_click, hearing, scripts, pictures, newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 

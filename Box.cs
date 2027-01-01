@@ -328,7 +328,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.DoneSound = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = ""; Extras.AgentNotices = false; Extras.Guide = "";
+                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.Remote = ""; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.DoneSound = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = ""; Extras.AgentNotices = false; Extras.Guide = "";
             });
         };
 
@@ -481,7 +481,7 @@ class Home
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
         bool agent = Extras.AgentMode, others = Account.ForOthers;
-        string now = "" + Extras.Guide + Extras.AgentNotices + Extras.DoneSound + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + Account.Stale + saved + desktop + smooth + password + sound + hello + busy;
+        string now = "" + Extras.Remote + RemoteView.Address() + Extras.Guide + Extras.AgentNotices + Extras.DoneSound + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + Account.Stale + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -592,6 +592,24 @@ class Home
             Row("Helpers for other accounts", "Copies Box where " + (chosen ?? "other accounts") + " can run it. Needed for sound and Agent mode.", others,
                 others ? "Remove" : "Set up", true, delegate { Elevate("share", !others, null); });
         Row("Connect an agent", "Copies the MCP settings to paste into Hermes, Claude Code or another agent.", null, "Copy", false, delegate { CopySettings(); });
+        bool viewing = Extras.Remote != "";
+        var tailnet = RemoteView.Address();
+        Row("Phone viewer", tailnet == null && !viewing ? "Watch Box, Take over, Stop and answer the agent from your phone. Needs Tailscale running on this PC and on the phone."
+                : viewing ? "On while the Box window is open, over your Tailscale only. Turn it off and on again for a new link."
+                : "Watch Box, Take over, Stop and answer the agent from another of your Tailscale devices. Anyone with the link can, so keep it to yourself.",
+            tailnet == null && !viewing ? (bool?)null : viewing, viewing ? "Turn off" : "Turn on", false, delegate
+        {
+            if (viewing) { Extras.Remote = ""; status.Text = "Phone viewer off. The old link no longer works."; }
+            else if (tailnet == null) { status.Text = "Tailscale is not running on this PC."; return; }
+            else
+            {
+                var key = RemoteView.NewKey();
+                Extras.Remote = RemoteView.Hash(key);
+                Clipboard.SetText(RemoteView.Link(tailnet, key));
+                status.Text = "Link copied. Open it on your phone. If Windows asks about the firewall, allow private networks.";
+            }
+            drawn = ""; Refresh();
+        });
         Section("Permissions");
         Row("Ask before risky steps", "Asks you before an agent deletes, sends, buys, installs and the like. It can miss some.", ask, ask ? "Turn off" : "Turn on", false,
             delegate { Extras.AskFirst = !ask; drawn = ""; Refresh(); });

@@ -14,6 +14,16 @@ It has its own windows, mouse and keyboard focus, so you can run a game, a long 
 
 You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 
+The quick way is one line in PowerShell. It downloads the latest release, checks its checksum, puts Box in your user folder and adds it to the Start menu, without administrator rights:
+
+```powershell
+irm https://raw.githubusercontent.com/emrisca/Box/main/install.ps1 | iex
+```
+
+Box is not signed, and installing this way skips the warning Windows shows for downloads, so [read the script](install.ps1) first if you like. Run it again to update. To remove Box, click **Undo all setup**, close it, then run the script with `-Uninstall`.
+
+Or by hand:
+
 1. Download the zip from the [latest release](https://github.com/emrisca/Box/releases/latest) and extract it to a folder you will keep. Or download this repo and double-click `build.cmd`, which uses the compiler that ships with Windows.
 2. Open `Box.exe`. It is not signed, so the first time Windows says **Windows protected your PC**. Click **More info**, then **Run anyway**. On a new PC the **Set up** tab walks you through it one step at a time, ending with an agent working in Box.
 3. Turn on **Second desktop**. The other switches are optional.
@@ -47,6 +57,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 - Read text that is only a picture, as in games, images and videos, and click it. It uses the text recognition built into Windows, on your PC. It can misread small or unusual lettering.
 - Click words by name even when they are only a picture, and wait for words, a colour or a change to show on screen.
 - Save a task as a script and run it again in one call, with **if**, **repeat** and checks. Steps go through the same permissions and questions as single actions, and a script Box did not save asks you before its first run. Scripts live in the `scripts` folder next to Box and never hold passwords.
+- Listen to what Box plays: wait for a sound or for quiet, or save a few seconds as a WAV file.
 - Save a picture of an icon or game piece and find, click or wait for it. It has to be the same size and the right way up.
 - Keep short notes about a program or website, and get them back when it opens it (the `notes` folder next to Box).
 - Read recent Windows notifications, if you turn on **Let agents read notifications** (off). Under your own account that includes yours.
@@ -68,6 +79,8 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 - The agent can ask you a question, or ask you to sign in, in a small window on your desktop. Never type a password there.
 - Your own mouse stays where you put it while an agent works.
 - Agents cannot see or do anything while your PC is locked; Box tells them so.
+- A click by position is refused if another window has turned up at that spot since the agent last looked.
+- **Phone viewer** (off): watch Box from your phone or another computer, **Take over**, **Stop** and answer the agent's questions. No clicking or typing from there. It needs [Tailscale](https://tailscale.com) on both devices, listens on your Tailscale address only, and opens with a link that holds a secret key. Anyone who has the link and is on your tailnet can use it. It works while the Box window is open.
 - Replay pictures are kept small: the newest 200, at most 50 MB and a week old.
 - **Take over** pauses the agent until you click **Hand back**. Your clicks and typing in Box do not pause it by themselves. **Stop** in the title bar stops it.
 - **Ask before risky steps** (on): Allow or Deny before a delete, send, buy, install and the like. It goes by the button's name or the command, so it can miss things.
