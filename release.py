@@ -56,9 +56,8 @@ def checks(version):
 
     stray = [f for f in git("ls-files").splitlines() if re.search(r"__pycache__|\.(pyc|log|exe|state)$|(^|/)dist/", f)]
     check(not stray, "no build output or logs in the repo" + (": " + ", ".join(stray) if stray else ""))
-    # only what this release adds: every new line in every new commit, and who wrote them
-    last = git("describe", "--tags", "--abbrev=0", "--match", "v*", check=False)
-    span = last + "..HEAD" if last else "HEAD"
+    # only what is about to become public: every new line in every commit GitHub does not have yet, and who wrote them
+    span = "origin/main..HEAD"
     added = "\n".join(l for l in git("log", "-p", "--no-color", "--format=", span, "--", ".", ":!*.png", ":!*.wav").splitlines()
                       if l.startswith("+"))
     private = [r"-----BEGIN [A-Z ]*PRIVATE KEY", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"\bsk-[A-Za-z0-9_-]{20,}", r"\.ts\.net\b",
