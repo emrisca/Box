@@ -85,13 +85,17 @@ static class Agent
     // Waits for the Box window to offer the pipe, which it only does in Agent mode, then answers requests.
     public static void Serve()
     {
+        var lost = Stopwatch.StartNew();
         while (true)
         {
+            // A test copy (its pipes are renamed) leaves a minute after its test host has gone.
+            if (Hands.StartsWith("Box.dev") && lost.Elapsed.TotalSeconds > 60) return;
             try
             {
                 using (var pipe = new NamedPipeClientStream(".", Hands, PipeDirection.InOut, PipeOptions.None, TokenImpersonationLevel.Identification))
                 {
                     pipe.Connect(2000);
+                    lost.Reset();
                     var from = new StreamReader(pipe, Utf8);
                     Message request;
                     while ((request = Receive(from)) != null)
@@ -105,6 +109,7 @@ static class Agent
             }
             catch (Exception) { Thread.Sleep(1000); }
             Pointer.Release();   // the Box window is gone
+            if (!lost.IsRunning) lost.Restart();
         }
     }
 
@@ -598,6 +603,9 @@ class AgentHost
     public DateTime LastUsed;
     public volatile string Doing = "";   // what the agent is at, for the mini player; never the text it types
     public event Action Finished;         // the agent said it is done
+    public bool? Commands = null;          // the test host: Commands and files, whatever your own switch says
+    bool CommandsOn { get { return Commands ?? Extras.ShellAllowed; } }
+    public string Trusted = null;          // the test host: its own folder may hold the program under test
     public bool Silent = false;           // the test host: no chime on your desktop while tests run
     bool worked;                          // something was done since the last "done"
     public DateTime DoneAt;
@@ -697,11 +705,13 @@ class AgentHost
         }
         if (Stopped) { Write("refused while stopped: " + words); return Agent.Error("The user stopped the agent in Box."); }
         if (Paused) { Write("refused while you have control: " + words); return Agent.Error("The user took over Box. Wait; they will hand it back."); }
-        if (action == "open" && !Extras.ShellAllowed && Risk.Shell(Agent.Text(request, "target")))
-            return Agent.Error("Opening a command shell or script needs Commands and files, which the user has not turned on.");
-        if (action == "download" && !Extras.ShellAllowed && Risk.Runnable(Risk.FileName(Agent.Text(request, "url"), Agent.Text(request, "name"))))
+        if (action == "open" && !CommandsOn && Risk.Opens(Agent.Text(request, "target"), Agent.Text(request, "arguments"), Trusted))
+            return Agent.Error("Opening a command shell, a script, or a program from Downloads, Desktop or a shared folder needs Commands and files, which the user has not turned on.");
+        if (action == "settings" && (request.ContainsKey("on") || request.ContainsKey("off")) && Agent.Text(request, "page") == "")
+            return Agent.Error("Give page (such as notifications) to change switches. Without page, settings only lists them.");
+        if (action == "download" && !CommandsOn && Risk.Runnable(Risk.FileName(Agent.Text(request, "url"), Agent.Text(request, "name"))))
             return Agent.Error("Downloading programs or scripts this way needs Commands and files. The browser can still download it.");
-        if ((action == "run" || action == "read_file" || action == "write_file") && !Extras.ShellAllowed)
+        if ((action == "run" || action == "read_file" || action == "write_file") && !CommandsOn)
         {
             Write("refused, commands and files are off: " + words);
             return Agent.Error("Commands and files are off. Only the user can turn them on, in Box's Agent tab.");
@@ -774,6 +784,21 @@ class AgentHost
         }
     }
 
+    // The switch names a settings step would change.
+    static string Switched(Message request)
+    {
+        var names = new StringBuilder();
+        foreach (string key in new[] { "on", "off" })
+        {
+            object given;
+            if (!request.TryGetValue(key, out given) || given == null) continue;
+            var list = given as System.Collections.IEnumerable;
+            if (given is string || list == null) names.Append(given).Append(' ');
+            else foreach (object item in list) names.Append(item).Append(' ');
+        }
+        return names.ToString();
+    }
+
     string typed = "";
 
     // Enter in a message, reply or comment box sends it: ask first. Null if this step sends nothing.
@@ -785,7 +810,7 @@ class AgentHost
         string box = Agent.Text(ToHands(new Message { { "action", "describe" } }, "describe"), "name");
         if (!Risk.MessageBox(box)) return null;
         string words = typed.Length > 200 ? typed.Substring(0, 200) + "..." : typed;
-        return "Send a message from " + box + (words == "" ? "" : "\n\nLast typed: " + words);
+        return "Send a message from " + Regex.Replace(box, @" \[.*$", "", RegexOptions.Singleline) + (words == "" ? "" : "\n\nLast typed: " + words);
     }
 
     // Null if the step is harmless, otherwise what to ask the user.
@@ -793,7 +818,7 @@ class AgentHost
     {
         if (action == "apps" && Agent.Text(request, "do") != "list") return Agent.Text(request, "do") + " the app " + Agent.Text(request, "name");
         if (action == "set_wallpaper" && !Account.InUse) return "Change the wallpaper. Box signs in as you, so your own desktop changes too";
-        if (action == "settings" && (request.ContainsKey("on") || request.ContainsKey("off")) && Regex.IsMatch(Agent.Text(request, "page"), "defender|security|firewall|developer|signin|remotedesktop|backup|recovery"))
+        if (action == "settings" && (request.ContainsKey("on") || request.ContainsKey("off")) && Risk.Guarded(Agent.Text(request, "page"), Switched(request)))
             return "Change switches on the " + Agent.Text(request, "page") + " settings page";
         if (action == "run") { string command = Agent.Text(request, "command"); return Risk.Command(command) ? "Run: " + command : null; }
         if (action == "write_file")

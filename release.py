@@ -82,6 +82,8 @@ def checks(version):
     if built.returncode == 0:
         packed = run("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "package.ps1", check=False)
         check(packed.returncode == 0, "the zip can be made and its links work" + ("" if packed.returncode == 0 else ": " + packed.stderr[:400]))
+        checked = subprocess.run([sys.executable, os.path.join("tests", "check.py"), "--ui"], cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=300)
+        check(checked.returncode == 0, "rules and windows: " + " ".join(checked.stdout.split())[-400:])
         print("  ...  agent tests in Box (a few minutes)", flush=True)
         try:
             tests = subprocess.run([sys.executable, os.path.join("tests", "bench.py"), "--dev"], cwd=ROOT, capture_output=True,

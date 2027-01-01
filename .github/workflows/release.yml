@@ -37,6 +37,10 @@ jobs:
           if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'Box.exe did not exit' }
           if ($p.ExitCode -ne 0) { throw "Box.exe exited with $($p.ExitCode)" }
 
+      - name: Checks
+        shell: pwsh
+        run: python tests/check.py
+
       - name: Package
         shell: pwsh
         run: |

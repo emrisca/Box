@@ -1,0 +1,165 @@
+// Run by check.py. Each line says what was checked; the exit code is the number of failures.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Reflection;
+using System.Windows.Forms;
+
+static class Checks
+{
+    static int bad, done;
+    static void Check(bool ok, string what) { done++; if (!ok) { bad++; Console.WriteLine("FAIL " + what); } }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        Rules();
+        Files();
+        Layout();
+        if (Array.IndexOf(args, "--ui") >= 0)
+        {
+            Native.SetProcessDPIAware();
+            Popup();
+            Player();
+            StartScreen();
+        }
+        Console.WriteLine(bad == 0 ? "ok   " + done + " checks" : bad + " of " + done + " checks failed");
+        return bad;
+    }
+
+    static void Rules()
+    {
+        string[,] refused = { { "cmd", "" }, { "CMD.EXE", "" }, { @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "" }, { "python.exe", "-c print(1)" },
+            { "py", "" }, { "node", "-e 1" }, { "msiexec.exe", "/i x.msi" }, { "x.bat", "" }, { "a/b/run.ps1", "" }, { "explorer.exe", "cmd.exe" },
+            { "explorer.exe", "C:\\Users\\a\\Downloads\\tool.exe" }, { "explorer.exe", "\"C:\\Users\\a\\Downloads\\my tool.exe\"" },
+            { @"C:\Users\a\Downloads\setup.exe", "" }, { @"%TEMP%\x.exe", "" }, { @"C:\Users\Public\Documents\Box Drop\in\x.exe", "" },
+            { "file:///C:/Users/a/Desktop/x.exe", "" }, { @"\\server\share\x.exe", "" }, { @"C:\Users\a\Downloads\game.lnk", "" },
+            { "brave.exe", "--gpu-launcher=cmd.exe" } };
+        for (int i = 0; i < refused.GetLength(0); i++)
+            Check(Risk.Opens(refused[i, 0], refused[i, 1], null), "should refuse " + refused[i, 0] + " " + refused[i, 1]);
+        string[,] allowed = { { "notepad.exe", "" }, { "brave", "https://fmhy.net" }, { "brave.exe", "--app=https://example.com/app.js" }, { "https://example.com/x.exe", "" },
+            { "ms-settings:privacy", "" }, { "notepad.exe", @"C:\Users\a\Downloads\notes.txt" }, { @"C:\Users\a\Downloads", "" }, { @"C:\Users\a\Documents\report.docx", "" },
+            { @"C:\Program Files\VideoLAN\VLC\vlc.exe", "" }, { @"C:\Users\a\AppData\Local\Discord\app-1\Discord.exe", "" }, { @"C:\Users\a\Desktop\Steam.lnk", "" },
+            { "steam://open/games", "" }, { "cmder-notes.txt", "" } };
+        for (int i = 0; i < allowed.GetLength(0); i++)
+            Check(!Risk.Opens(allowed[i, 0], allowed[i, 1], null), "should allow " + allowed[i, 0] + " " + allowed[i, 1]);
+        Check(!Risk.Opens(@"C:\Users\Public\Documents\Box Drop\dev1\target.exe", "", @"C:\Users\Public\Documents\Box Drop\dev1"), "the test folder is trusted");
+        Check(Risk.Opens(@"C:\Users\Public\Documents\Box Drop\dev1\..\x.exe", "", @"C:\Users\Public\Documents\Box Drop\dev1"), "no climbing out of it");
+
+        Check(Risk.Guarded("windowsdefender", "") && Risk.Guarded("network-proxy", "") && Risk.Guarded("privacy", "Real-time protection"), "security switches ask");
+        Check(!Risk.Guarded("notifications", "Do not disturb") && !Risk.Guarded("taskbar", "Task view"), "ordinary switches do not ask");
+        Check(Risk.Control("button \"Delete\"") && Risk.Control("button \"Buy now\"") && !Risk.Control("button \"Open\""), "risky button names");
+        Check(Risk.MessageBox("edit \"Message #general\"") && !Risk.MessageBox("edit \"Search\""), "message boxes");
+        Check(Risk.Command("del x") && !Risk.Command("dir"), "risky commands");
+        Check(Risk.Runnable("a.EXE") && Risk.Runnable("a.msi") && !Risk.Runnable("a.zip") && !Risk.Runnable("a.jpg"), "what runs");
+    }
+
+    static void Files()
+    {
+        Check(Risk.FileName("https://x.com/a/b%20c.zip?d=1", "") == "b c.zip", "download name from the address");
+        Check(Risk.FileName("https://x.com/", @"..\..\evil.txt") == "evil.txt", "no folders in a download name");
+        Check(Risk.FileName("https://x.com/", "") == "download", "a name when there is none");
+        var folder = Path.Combine(Path.GetTempPath(), "boxcheck" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var source = Path.Combine(folder, "new"); var target = Path.Combine(folder, "Box.exe");
+        File.WriteAllText(source, "new"); File.WriteAllText(target, "old");
+        using (new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        {
+            Account.Replace(source, target);
+            Check(File.ReadAllText(target) == "new", "a program in use is replaced");
+        }
+        Directory.Delete(folder, true);
+    }
+
+    static void Layout()
+    {
+        var area = new Rectangle(0, 0, 2560, 1390);
+        var grid = Desk.Cells(area, 4, "grid");
+        Check(grid.Count == 4 && grid[0].Width == 1280 && grid[3].Right == 2560 && grid[3].Bottom == 1390, "2x2 fills the screen");
+        Check(Desk.Cells(area, 3, "columns")[2].Right == 2560 && Desk.Cells(area, 2, "rows")[1].Bottom == 1390, "columns and rows");
+        Check(Agent.Parse("ctrl+-").Count == 2 && Agent.Parse("win+r").Count == 2 && Agent.Parse("alt+f4").Count == 2, "key chords");
+    }
+
+    // Every tab of the start screen in every theme, drawn off screen. Puts your theme back.
+    static void StartScreen()
+    {
+        var before = Extras.ThemeId;
+        try
+        {
+            foreach (var theme in Theme.All)
+            {
+                Extras.ThemeId = theme.Id;
+                var home = Activator.CreateInstance(typeof(Home), true);
+                var window = (System.Windows.Window)typeof(Home).GetField("window", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(home);
+                window.Left = -3000; window.WindowStartupLocation = System.Windows.WindowStartupLocation.Manual; window.ShowActivated = false; window.Show();
+                foreach (var tab in new[] { "SetupTab", "AgentTab", "OptionsTab" })
+                {
+                    ((System.Windows.Controls.Button)window.FindName(tab)).RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    window.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+                    var rows = (System.Windows.Controls.Panel)typeof(Home).GetField("rows", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(home);
+                    Check(rows.Children.Count >= 3 && window.ActualWidth > 300 && window.ActualHeight > 300, theme.Name + " " + tab + " draws");
+                }
+                window.Close();
+            }
+        }
+        finally { Extras.ThemeId = before; }
+    }
+
+    // The real Allow/Deny window on your desktop: each way out of it.
+    static bool Answer(string press, out string shown)
+    {
+        var picture = "";
+        var timer = new Timer { Interval = 250 };
+        timer.Tick += delegate
+        {
+            foreach (Form f in Application.OpenForms)
+            {
+                if (f.Text != "Box" || press == "wait") continue;
+                timer.Stop();
+                foreach (Control c in f.Controls) picture += c.Text + "|";
+                if (press == "close") { f.Close(); return; }
+                if (press == "enter") { ((Button)f.AcceptButton).PerformClick(); return; }
+                if (press == "esc") { ((Button)f.CancelButton).PerformClick(); return; }
+                foreach (Control c in f.Controls) if (c is Button && c.Text == press) { ((Button)c).PerformClick(); return; }
+            }
+        };
+        timer.Start();
+        bool said = Risk.Ask("Click button \"Delete\"", press == "wait" ? 1 : 60);
+        timer.Dispose();
+        shown = picture;
+        return said;
+    }
+
+    static void Popup()
+    {
+        string shown;
+        Check(Answer("Allow", out shown), "Allow allows");
+        Check(shown.Contains("Allow it?") && shown.Contains("Delete") && shown.Contains("Deny"), "the popup says what is asked");
+        Check(!Answer("Deny", out shown), "Deny denies");
+        Check(!Answer("enter", out shown), "Enter denies");
+        Check(!Answer("esc", out shown), "Escape denies");
+        Check(!Answer("close", out shown), "closing the window denies");
+        Check(!Answer("wait", out shown), "no answer denies");
+    }
+
+    static void Player()
+    {
+        var kept = Extras.MiniPlace;
+        try
+        {
+            Extras.MiniPlace = "";
+            var mini = new MiniPlayer(new Form(), delegate { return null; });
+            var picture = new Bitmap(640, 360); var png = new MemoryStream(); picture.Save(png, ImageFormat.Png);
+            mini.Show(); mini.Show(png.ToArray()); Application.DoEvents();
+            float scale; using (var g = mini.CreateGraphics()) scale = g.DpiX / 96;
+            Check(Math.Abs((mini.Height - 40 * scale) / mini.Width - 9.0 / 16) < 0.01, "the mini player takes the desktop's shape");
+            var button = typeof(MiniPlayer).GetMethod("Button", BindingFlags.NonPublic | BindingFlags.Instance);
+            var a = (Rectangle)button.Invoke(mini, new object[] { 0 }); var b = (Rectangle)button.Invoke(mini, new object[] { 1 }); var c = (Rectangle)button.Invoke(mini, new object[] { 2 });
+            Check(a.Right <= b.Left && b.Right <= c.Left && c.Right <= mini.ClientSize.Width, "its buttons do not overlap");
+            mini.Close();
+        }
+        finally { Extras.MiniPlace = kept; }
+    }
+}

@@ -63,7 +63,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 - **Agent cursor** (on): an orange pointer ([Lucide](THIRD-PARTY.md)) shows where it is going and what it is doing. It is left out of the pictures the agent sees. The ordinary arrow is hidden inside Box until you click **Take over**.
 - **Live mini view** (on): a mini player on your desktop while Box is minimized, with what the agent is doing and **Take over**, **Stop** and close buttons. Drag to move it, drag its top left corner to resize, click the picture to bring Box back.
 - **Replay pictures** (on) and **Replay timeline**: step through what it did. Actions are also logged in `agent.log`, without typed text.
-- **Commands and files** (off): run commands and read or write files directly. Under your own account it asks first. Turning it off does not stop an agent from typing into a terminal it can see.
+- **Commands and files** (off): run commands and read or write files directly. Under your own account it asks first. While it is off, `open` also refuses shells, script programs and programs sitting in Downloads, Desktop or shared folders. It does not stop an agent from clicking on them or typing into a terminal it can see.
 - **Let agents start Box** (off): an agent may open Box and sign in with your saved password.
 
 Minimizing moves Box off screen, because Windows stops drawing a minimized one. Click its taskbar button or the mini view to bring it back.

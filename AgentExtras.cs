@@ -18,12 +18,61 @@ static class Risk
 
     static readonly Regex Messaging = new Regex(@"\b(message|reply|comment|compose|chat|tweet|post|what's happening)\b", RegexOptions.IgnoreCase);
 
-    // Programs and scripts that run whatever they are given: "open" must not be a way round the Commands switch.
+    // "open" must not be a way round the Commands switch. With that switch off it refuses shells and script
+    // runtimes, the same handed over as arguments, and programs or scripts lying where downloads and other
+    // files land. It cannot stop an agent clicking on such a file: Agent mode is not a sandbox.
+    const string Runners = @"^(cmd|powershell|powershell_ise|pwsh|wt|wsl|bash|sh|wscript|cscript|mshta|conhost|rundll32|regsvr32|python|pythonw|py|pyw|node|deno|bun|java|javaw|ruby|perl|php|msiexec|msbuild|installutil|forfiles|pcalua|schtasks|reg|regedit|sc|wmic|certutil|bitsadmin|curl|winget|ssh|ftp|mmc)(\.exe|\.com)?$";
+    const string Scripts = @"\.(bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|py|pyw|jar|reg|scr|pif|msi|msc|cpl)$";
+
+    static string Bare(string text) { return (text ?? "").Trim().Trim('"', '\'').TrimEnd('.', ' ').Replace('/', '\\'); }
+
     public static bool Shell(string target)
     {
-        var name = (target ?? "").Trim().Trim('"').TrimEnd('.', ' ').Replace('/', '\\');
+        var name = Bare(target);
         name = name.Substring(name.LastIndexOf('\\') + 1);
-        return Regex.IsMatch(name, @"^(cmd|powershell|pwsh|wt|wsl|bash|wscript|cscript|mshta|conhost|rundll32|regsvr32)(\.exe)?$|\.(bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta)$", RegexOptions.IgnoreCase);
+        return Regex.IsMatch(name, Runners, RegexOptions.IgnoreCase) || Regex.IsMatch(name, Scripts, RegexOptions.IgnoreCase);
+    }
+
+    // A program in a folder that files land in. trusted: a folder the caller vouches for.
+    static bool Landed(string target, string trusted)
+    {
+        var path = Environment.ExpandEnvironmentVariables(Bare(target));
+        bool web = Regex.IsMatch(path, @"^(https?|ms-[\w-]+|mailto):", RegexOptions.IgnoreCase);
+        if (web || path.IndexOf('\\') < 0) return false;
+        if (path.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) path = Uri.UnescapeDataString(path.Substring(5)).TrimStart('\\');
+        if (!string.IsNullOrEmpty(trusted) && path.StartsWith(trusted, StringComparison.OrdinalIgnoreCase) && !path.Contains("..")) return false;
+        string name = path.Substring(path.LastIndexOf('\\') + 1);
+        bool runs = Runnable(name) || (name != "" && name.IndexOf('.') < 0 && System.IO.File.Exists(path + ".exe"));
+        if (!runs) return false;
+        // shortcuts on a desktop are how people start programs; anywhere else they count
+        if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(path, @"\\Desktop\\[^\\]+$", RegexOptions.IgnoreCase)) return false;
+        return path.StartsWith(@"\\") || Regex.IsMatch(path, @"(^|\\)(Downloads|Desktop|Documents|Temp|Public|Box Drop|DOWNLO~\d|DOCUME~\d)\\", RegexOptions.IgnoreCase);
+    }
+
+    // True when opening this needs Commands and files.
+    public static bool Opens(string target, string arguments, string trusted)
+    {
+        if (Shell(target) || Landed(target, trusted)) return true;
+        arguments = arguments ?? "";
+        var parts = new System.Collections.Generic.List<string> { arguments };
+        foreach (Match quoted in Regex.Matches(arguments, "\"([^\"]*)\"")) parts.Add(quoted.Groups[1].Value);
+        parts.AddRange(arguments.Split(new[] { ' ', '\t', '=', ',', '"' }, StringSplitOptions.RemoveEmptyEntries));
+        foreach (string part in parts)
+        {
+            if (Regex.IsMatch(Bare(part), @"^(https?):", RegexOptions.IgnoreCase)) continue;   // a web page ending in .js is not a script to run
+            if (Landed(part, trusted)) return true;
+            var word = Bare(part);
+            // only whole words: "--app=https://..." and file names for an editor stay allowed
+            if (word.IndexOf(' ') < 0 && Regex.IsMatch(word.Substring(word.LastIndexOf('\\') + 1), @"^(cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32)(\.exe)?$", RegexOptions.IgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    // Changing these asks first.
+    public static bool Guarded(string page, string switches)
+    {
+        return Regex.IsMatch(page ?? "", "defender|security|firewall|developer|signin|remotedesktop|backup|recovery|network|proxy|vpn|accounts|yourinfo|encryption|findmydevice|optionalfeatures", RegexOptions.IgnoreCase)
+            || Regex.IsMatch(switches ?? "", "protection|firewall|remote|developer|encrypt|sideload|password|sign.?in|defender|smartscreen|tamper|find my device", RegexOptions.IgnoreCase);
     }
 
     // The name a download is saved under: no folders, taken from the address if none is given.
@@ -62,7 +111,7 @@ static class Risk
     public static bool Command(string command) { return Commands.IsMatch(command ?? ""); }
 
     // On your own desktop, where the agent cannot reach it. No answer in 60 seconds counts as Deny.
-    public static bool Ask(string what)
+    public static bool Ask(string what, int seconds = 60)
     {
         float scale; using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96;
         Func<int, int> px = delegate(int v) { return (int)(v * scale); };
@@ -75,7 +124,7 @@ static class Risk
             var allow = new Button { Text = "Allow", DialogResult = DialogResult.Yes, Bounds = new Rectangle(px(340), px(150), px(100), px(34)), FlatStyle = FlatStyle.Flat };
             ask.Controls.Add(deny); ask.Controls.Add(allow);
             ask.AcceptButton = deny; ask.CancelButton = deny;
-            var late = new Timer { Interval = 60000 };
+            var late = new Timer { Interval = seconds * 1000 };
             late.Tick += delegate { ask.DialogResult = DialogResult.No; };
             late.Start();
             try { return ask.ShowDialog() == DialogResult.Yes; }

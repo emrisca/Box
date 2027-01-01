@@ -6,7 +6,7 @@ Drives `Box.exe mcp` the way an agent does, against tests/Target.cs running insi
 against what the window itself recorded, and reports time, tool calls and an estimate of the tokens the agent
 had to read (text characters / 4, pictures width * height / 750).
 """
-import base64, json, os, re, shutil, struct, subprocess, sys, time, winreg
+import base64, json, os, re, shutil, struct, subprocess, sys, threading, time, winreg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -35,6 +35,11 @@ def dev():
     # Another account's helper cannot be ended from here, so each build gets its own folder and pipe names.
     tag = str(int(time.time()) % 100000) if account else ""
     folder = os.path.join(os.environ["PUBLIC"], "Documents", "Box Drop", "dev" + tag) if account else os.path.join(HERE, "dev")
+    # earlier test builds: remove what is no longer running
+    shared = os.path.join(os.environ["PUBLIC"], "Documents", "Box Drop")
+    for old in (os.listdir(shared) if os.path.isdir(shared) else []):
+        if re.fullmatch(r"dev\d*", old):
+            shutil.rmtree(os.path.join(shared, old), ignore_errors=True)
     os.makedirs(folder, exist_ok=True)
     if account:
         # the window and page under test must be readable from that account too
@@ -473,7 +478,73 @@ def extras(a):
     expect("sent", "sent in one call")
 
 
-TASKS = [extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+def gates(a):
+    """With Commands and files off: no way round it through open, and no switch changed without naming the page."""
+    for bad in ({"target": "python.exe", "arguments": "-c 1"}, {"target": "explorer.exe", "arguments": "cmd.exe"},
+                {"target": r"C:\Users\Someone\Downloads\setup.exe"}):
+        a("open", **bad)
+        assert a.error, "opened %r" % bad
+    a("settings", off=["Advertising"])
+    assert a.error, "switches changed with no page named"
+
+
+def press(button, shots):
+    """Waits for Box's Allow/Deny window on your desktop and presses one of its buttons."""
+    import ctypes
+    from ctypes import wintypes
+    user = ctypes.windll.user32
+    Proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def text(window):
+        said = ctypes.create_unicode_buffer(600)
+        user.GetWindowTextW(window, said, 600)
+        return said.value
+
+    def children(parent):
+        found = []
+        user.EnumChildWindows(parent, Proc(lambda w, _: found.append(w) or True), 0)
+        return found
+
+    for _ in range(100):
+        time.sleep(0.2)
+        windows = []
+        user.EnumWindows(Proc(lambda w, _: windows.append(w) or True), 0)
+        for window in windows:
+            if text(window) != "Box" or not user.IsWindowVisible(window):
+                continue
+            inside = {text(c): c for c in children(window)}
+            if "Allow" in inside and "Deny" in inside:
+                shots.append(" / ".join(t for t in inside if t))
+                time.sleep(0.4)
+                user.PostMessageW(inside[button], 0x00F5, 0, 0)   # BM_CLICK
+                return
+    shots.append("no window appeared")
+
+
+def real_popups(a):
+    """A risky click and a message send raise the real window; Deny stops them and Allow lets them through."""
+    def answered(button, *call, **arguments):
+        shots = []
+        clicker = threading.Thread(target=press, args=(button, shots))
+        clicker.start()
+        a(*call, **arguments)
+        clicker.join()
+        print("                 popup said: %s -> pressed %s" % (shots[0][:150].replace("\n", " "), button), flush=True)
+        assert "Allow it?" in shots[0], shots[0]
+
+    answered("Deny", "click", name="Delete all")
+    assert a.error and state().get("deleted") is None, "Deny did not stop the delete"
+    answered("Allow", "click", name="Delete all")
+    expect("deleted", "yes")
+    a("click", name="Message #test")
+    a("type", text="asked first")
+    answered("Deny", "key", keys="enter")
+    assert a.error and state().get("sent") is None, "Deny did not stop the message"
+    answered("Allow", "key", keys="enter")
+    expect("sent", "asked first")
+
+
+TASKS = [gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 
@@ -484,6 +555,11 @@ def main(names):
         newest = max(os.path.getmtime(os.path.join(ROOT, n)) for n in os.listdir(ROOT) if n.endswith(".cs"))
         if newest > os.path.getmtime(EXE):
             sys.exit("Box.exe is older than the sources: run build.cmd (or use --dev)")
+    popups = "--popups" in names
+    if popups:
+        names = [n for n in names if n != "--popups"] + ["real_popups"]
+        os.environ["BOX_REAL_ASK"] = "1"
+        TASKS.append(real_popups)
     build()
     if "--dev" in names:
         names = [n for n in names if n != "--dev"]
@@ -521,6 +597,8 @@ def main(names):
         sum(r[2] for r in results), sum(r[3] for r in results), sum(r[4] for r in results),
         sum(r[1] == "ok" for r in results), len(results)))
     json.dump(results, open(os.path.join(HERE, "last.json"), "w"))
+    # the test host is not left behind; its helper inside Box then leaves by itself
+    subprocess.run(["taskkill", "/F", "/IM", "boxdevhost.exe"], capture_output=True)
     if any(r[1] != "ok" for r in results):
         sys.exit(1)
 

@@ -24,3 +24,11 @@ Box must be running with Agent mode on. Your own mouse and keyboard are not used
 
 Programs running as administrator and Windows' own permission prompts (an agent cannot reach them), games,
 drag and drop between programs, more than one agent at a time, and a locked PC.
+
+## Other checks
+
+- `python tests/check.py` needs no Box desktop: permission rules, file handling and layouts. The GitHub build runs it.
+  `--ui` adds the real Allow/Deny window, the mini player and the start screen in every theme.
+- `python tests/bench.py --dev --popups` raises the real Allow/Deny window from an agent action and presses its buttons.
+
+Not automated: the Set up switches, which need administrator rights, and sound.

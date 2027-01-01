@@ -87,6 +87,13 @@ static partial class Desk
             Settle(4, 6000);
         }
         var window = GetForegroundWindow();
+        if (on.Count + off.Count > 0)
+        {
+            int id; GetWindowThreadProcessId(window, out id);
+            using (var owner = System.Diagnostics.Process.GetProcessById(id))
+                if (owner.ProcessName != "ApplicationFrameHost" && owner.ProcessName != "SystemSettings")
+                    throw new Exception("Settings is not in front, so nothing was changed");
+        }
         return Apart(delegate
         {
             // Some switches sit in sections that start closed, such as "Additional settings".
@@ -144,7 +151,7 @@ static partial class Desk
                 "else { try { $p[0] | Remove-AppxPackage -ErrorAction Stop; 'Removed ' + $p[0].Name + ' for this account.' } catch { 'Windows would not remove it: ' + $_.Exception.Message.Split([char]10)[0] } }", 90);
         if (todo == "install")
         {
-            bool store = Regex.IsMatch(name, "^(9|X)[A-Z0-9]{11}$");
+            bool store = Regex.IsMatch(name, "^(9[A-Z0-9]{11}|XP[A-Z0-9]{11,12})$");
             return Shell("winget install --id '" + name + "' -e " + (store ? "--source msstore" : "--source winget --scope user") +
                 " --silent --disable-interactivity --accept-source-agreements --accept-package-agreements | Where-Object { $_ -match '[a-z]{3}' } | Select-Object -Last 6", 110);
         }
