@@ -8,7 +8,7 @@ It has its own windows, mouse and keyboard focus, so a game, a long install or a
 
 ![Box setup screen](screenshot.png)
 
-![Box in its five themes](assets/themes.png)
+![Box in its six themes](assets/themes.png)
 
 ## Get started
 
@@ -21,7 +21,7 @@ You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 
 **Remember password** is optional. It saves your Windows password on your PC, encrypted for your account, so Box doesn't have to ask. Programs running as you could still decrypt it.
 
-The **Options** tab has a theme (Default, Sunflower, Sunflower Ink, Tartan Knight or Amber Grove), a picture size limit, a program to open when Box signs in (not with a second account) and always on top (also the pin in the title bar). The update notice is on unless you turn it off: when the start screen opens, it asks GitHub for the latest release and shows a link if there is a newer one. Nothing is downloaded.
+The **Options** tab has a theme (Default, Sunflower, Sunflower Ink, Tartan Knight, Amber Grove or Blacked Out), a picture size limit, a program to open when Box signs in (not with a second account) and always on top (also the pin in the title bar). The update notice is on unless you turn it off: when the start screen opens, it asks GitHub for the latest release and shows a link if there is a newer one. Nothing is downloaded.
 
 ## A desktop for an agent
 

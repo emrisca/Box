@@ -2,7 +2,8 @@
 // "default" is based on vscode-ubuntu-soft-dark.
 // "sunflower" and "sunflower-ink" are based on the sunflower-riso-green theme, including its flower;
 // "tartan" is based on tartan-knight-mono, including its tartan wallpaper and knight;
-// "grove" is based on amber-dither-grove, including its dithered tree and monitor.
+// "grove" is based on amber-dither-grove, including its dithered tree and monitor;
+// "eyes" is based on blacked-out-eyes (Eyes.cs).
 using System;
 using System.IO;
 using System.Reflection;
@@ -32,6 +33,8 @@ class Theme
             Dim = "#3A4F47", Hover = "#DAD9D8", Font = Mono, Header = "knight" },
         new Theme { Id = "grove", Name = "Amber Grove", Back = "#180A00", Fore = "#FFC21A", Bar = "#231003", Card = "#3D2208", Line = "#A8621A",
             Dim = "#E08E1F", Hover = "#3D2208", Font = Mono, Header = "grove" },
+        new Theme { Id = "eyes", Name = "Blacked Out", Back = "#010204", Fore = "#F2F2F2", Bar = "#0D0E10", Card = "#2B2B2B", Line = "#4A4A4A",
+            Dim = "#9E9E9E", Hover = "#1C1C1C", Font = Mono, Header = "eyes" },
     };
 
     public static Theme Now
