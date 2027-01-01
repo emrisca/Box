@@ -394,19 +394,22 @@ static class Desktop
         MiniView mini = null;
         var mark = new Button { Dock = DockStyle.Right, Width = (int)(190 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9) };
         mark.FlatAppearance.BorderSize = 0;
-        mark.Click += delegate { if (host.Paused) host.Paused = false; else { host.Stopped = !host.Stopped; if (host.Stopped) host.Release(); } };
-        // Using Box yourself while an agent has acted in the last two minutes pauses it until you hand back.
-        new TakeOver(form, delegate { return mark.Parent != null && mark.Parent.Visible && mark.Parent.Dock == DockStyle.Top ? mark.Parent.Height : 0; },
-            delegate { if (!host.Stopped && !host.Paused && DateTime.Now - host.LastUsed < TimeSpan.FromMinutes(2)) { host.Paused = true; host.Release(); } });
+        mark.Click += delegate { host.Stopped = !host.Stopped; if (host.Stopped) host.Release(); };
+        // Only this button pauses the agent: clicking or typing in Box does not.
+        var take = new Button { Dock = DockStyle.Right, Width = (int)(100 * scale), FlatStyle = FlatStyle.Flat, TabStop = false, Font = new Font("Segoe UI", 9), Text = "Take over" };
+        take.FlatAppearance.BorderSize = 0;
+        take.Click += delegate { host.Paused = !host.Paused; if (host.Paused) host.Release(); };
         var look = new System.Windows.Forms.Timer { Interval = 500 };
         look.Tick += delegate
         {
             bool busy = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
+            take.Text = host.Paused ? "Hand back" : "Take over";
+            take.ForeColor = host.Paused ? (Theme.Now.Light ? Color.FromArgb(150, 80, 0) : Color.FromArgb(255, 176, 32)) : Theme.Gdi(Theme.Now.Dim);
             teach.ForeColor = host.Teaching ? Color.FromArgb(255, 90, 90) : Theme.Gdi(Theme.Now.Dim);
             bool hidden = (form.IsParked || form.WindowState == FormWindowState.Minimized) && Extras.MiniView;
             if (hidden && mini == null && form.IsParked) { mini = new MiniView(form, host.Peek); mini.Show(); }
             else if (!hidden && mini != null) { mini.Close(); mini = null; }
-            mark.Text = host.Stopped ? "Agent stopped - allow" : host.Paused ? "You have it - hand back" : busy ? "Agent working - STOP" : host.HasHands ? "Agent ready - stop" : "Agent mode (not ready)";
+            mark.Text = host.Stopped ? "Agent stopped - allow" : host.Paused ? "You have control" : busy ? "Agent working - STOP" : host.HasHands ? "Agent ready - stop" : "Agent mode (not ready)";
             mark.ForeColor = host.Stopped || host.Paused || busy ? (Theme.Now.Light ? Color.FromArgb(150, 80, 0) : Color.FromArgb(255, 176, 32)) : Theme.Gdi(Theme.Now.Dim);
         };
         look.Start();
@@ -415,6 +418,7 @@ static class Desktop
             if (c is Panel && c.Dock == DockStyle.Top)
             {
                 c.Controls.Add(mark); c.Controls.SetChildIndex(mark, 1);   // left of the buttons
+                c.Controls.Add(take); c.Controls.SetChildIndex(take, 1);
                 c.Controls.Add(teach); c.Controls.SetChildIndex(teach, 1);
                 // Files dropped on the title bar go to the agent's drop box.
                 foreach (Control part in new Control[] { c, c.Controls[0] })
