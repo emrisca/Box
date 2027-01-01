@@ -64,7 +64,7 @@ Agent mode is not a sandbox. Under your account the agent can reach your files a
 
 After you update or rebuild Box, that other account still has the old copy. The start screen then shows **Helpers are out of date**: click **Update** (admin), sign out of Box and start it again.
 
-`python tests/bench.py` checks agent mode inside a running Box ([more](tests/README.md)).
+`python tests/bench.py` checks agent mode inside a running Box ([more](https://github.com/emrisca/Box/blob/main/tests/README.md)).
 
 ## Quiet start
 
