@@ -366,7 +366,7 @@ def by_name(a):
 
 def sends_ask_first(a):
     """Enter in a message box asks; a denied message is not sent; what appears is reported."""
-    asked = os.path.join(HERE, "dev", "asked.txt")
+    asked = os.path.join(os.path.dirname(EXE), "asked.txt")
     if os.path.exists(asked):
         os.remove(asked)
     a("click", name="Message #test")
