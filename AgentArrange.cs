@@ -114,6 +114,14 @@ static partial class Desk
         return IsIconic(w) || ((WindowStyle(w, -20) & (0x80 | 0x08000000)) == 0 && r.Width >= 120 && r.Height >= 90);
     }
 
+    static bool Runs(IntPtr window, string target)
+    {
+        if (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+        int id; GetWindowThreadProcessId(window, out id);
+        try { using (var p = Process.GetProcessById(id)) return p.ProcessName.Equals(Path.GetFileNameWithoutExtension(target), StringComparison.OrdinalIgnoreCase); }
+        catch (ArgumentException) { return false; }
+    }
+
     // After "open": wait a little for a window, and if none came say why that might be.
     public static string Opened(State before, string target)
     {
@@ -125,6 +133,10 @@ static partial class Desk
             var front = GetForegroundWindow();
             string was;
             if (front != IntPtr.Zero && ((long)front != before.Front || (before.Windows.TryGetValue((long)front, out was) && was != Title(front)))) return null;
+            // Already open before we asked: starting it again changes nothing, so say which window it is.
+            if (clock.Elapsed.TotalSeconds > 2)
+                foreach (var w in Windows())
+                    if (Real(w) && Runs(w, target)) { Front(w); return "It is already open: " + Title(w) + " (id " + (long)w + ")."; }
             Thread.Sleep(400);
         }
         while (clock.Elapsed.TotalSeconds < 7);

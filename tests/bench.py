@@ -327,7 +327,15 @@ def web_below_fold(a):
     assert "bottom" in web_title(a), "the button was not clicked"
 
 
-TASKS = [web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+def already_open(a):
+    """Opening what is already open says so, quickly."""
+    begun = time.time()
+    said = a("open", target=TARGET)
+    assert "already open" in said or "Opened:" in said, said
+    assert time.time() - begun < 5, "took %.1fs" % (time.time() - begun)
+
+
+TASKS = [already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 
