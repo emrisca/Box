@@ -288,7 +288,7 @@ class Home
         {
             page = chosen; drawn = "";
             for (int i = 0; i < tabs.Length; i++)
-                if (i == chosen) tabs[i].BorderBrush = Theme.Brush(Theme.Now.Fore); else tabs[i].ClearValue(Control.BorderBrushProperty);
+                if (i == chosen) tabs[i].BorderBrush = Theme.Brush(Theme.Now.Accent); else tabs[i].ClearValue(Control.BorderBrushProperty);
             Refresh();
         };
         tabs[0].Click += delegate { tab(0); };
@@ -300,8 +300,6 @@ class Home
             var flower = (Border)window.FindName("Flower");
             if (Theme.Now.Header == "sunflower")
                 flower.Background = new ImageBrush(Theme.Art()) { Stretch = Stretch.Uniform, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(885, 235, 960, 870) };
-            else if (Theme.Now.Header == "moon")
-                flower.Background = new ImageBrush(Theme.Night()) { Stretch = Stretch.Uniform };
             else if (Theme.Now.Header == "grove")
                 flower.Background = new ImageBrush(Theme.Grove()) { Stretch = Stretch.Uniform, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(500, 95, 300, 273) };
             else
@@ -601,7 +599,7 @@ class Home
         button.Click += delegate { click(); };
         DockPanel.SetDock(button, Dock.Right); line.Children.Add(button);
         var dot = new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Margin = new Thickness(0, 6, 14, 0), VerticalAlignment = VerticalAlignment.Top,
-            Stroke = Theme.Brush(Theme.Now.Fore), StrokeThickness = 1.5, Fill = on == true ? Theme.Brush(Theme.Now.Fore) : Brushes.Transparent };
+            Stroke = Theme.Brush(Theme.Now.Accent), StrokeThickness = 1.5, Fill = on == true ? Theme.Brush(Theme.Now.Accent) : Brushes.Transparent };
         if (on == null) dot.Visibility = Visibility.Collapsed;
         DockPanel.SetDock(dot, Dock.Left); line.Children.Add(dot);
         var words = new StackPanel();

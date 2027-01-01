@@ -381,7 +381,7 @@ static class Desktop
             var button = new Button { Text = names[i], Location = new Point(px(20 + i * 136), px(136)), Size = new Size(px(128), px(36)), FlatStyle = FlatStyle.Flat };
             button.FlatAppearance.BorderColor = Theme.Gdi(Theme.Now.Line);
             button.Click += delegate { chosen = index; ask.Close(); };
-            if (i == 0) { button.BackColor = Theme.Gdi(Theme.Now.Fore); button.ForeColor = Theme.Gdi(Theme.Now.Back); ask.AcceptButton = button; }
+            if (i == 0) { button.BackColor = Theme.Gdi(Theme.Now.Accent); button.ForeColor = Theme.Gdi(Theme.Now.OnAccent); ask.AcceptButton = button; }
             if (i == names.Length - 1) ask.CancelButton = button;
             ask.Controls.Add(button);
         }
