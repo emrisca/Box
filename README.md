@@ -33,6 +33,10 @@ The title bar says when an agent is working; click it to stop the agent, and aga
 
 Agent mode is not a sandbox. Under your account the agent can reach your files and saved sign-ins, and any program running as you can use Box while it is on. With another account you need **Helpers for other accounts** once (admin). It always shares your PC and network.
 
+## Quiet start
+
+Startup programs also launch when Box signs in. **Options, Quiet start, Choose** lists them; tick the ones you don't want there. Box closes those in its own desktop as they appear, so they may show for a moment. Your main desktop and Windows' startup settings stay as they are. It works only while Box signs in as you, programs running as administrator can't be closed, and opening a ticked program yourself in the first few seconds after it appears closes it too.
+
 ## More
 
 **Second account** is optional. Box creates a standard Windows account with its own files and sign-ins, and you install your games again inside it. It keeps a copy of Box in `C:\ProgramData\Box` for that account. Right-click the row to remove the account and its files. This is separation, not a security boundary. It is new and has not been tested on many PCs.

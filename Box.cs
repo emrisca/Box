@@ -4,6 +4,7 @@
 //   Box.exe sound [auto]       the sound helper, inside the Box window
 //   Box.exe autostart          opens the chosen program, inside the Box window
 //   Box.exe agent [auto]       Agent mode's helper, inside the Box window
+//   Box.exe quiet [auto]       Quiet start: closes the startup programs you picked, inside the Box window
 //   Box.exe mcp                the MCP server an agent starts to use Box
 //   Box.exe admin <what> on|off   one setup switch, started by the start screen with a UAC prompt
 using System;
@@ -278,7 +279,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Extras.AgentMode = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
+                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
             });
         };
 
@@ -483,6 +484,15 @@ class Home
             name.Length > 16 ? name.Substring(0, 15) + "\u2026" : name, !separate, new[] { "Nothing", "A program or shortcut...", "Roblox" },
             new[] { Fixed(""), browse, Fixed("roblox") },
             delegate(string what) { Extras.Opens = what; drawn = ""; status.Text = "Saved. It applies the next time Box signs in."; Refresh(); });
+        int quiet = Quiet.Picked.Count;
+        var pick = Row("Quiet start", separate ? "Works only while Box signs in as you."
+                : quiet == 0 ? "Pick startup programs to close inside Box." : quiet + (quiet == 1 ? " program is" : " programs are") + " closed when Box signs in.",
+            quiet > 0, "Choose...", false, delegate
+            {
+                if (!Quiet.Choose(window)) return;
+                drawn = ""; status.Text = "Saved. It applies the next time Box signs in."; Refresh();
+            });
+        pick.IsEnabled = !separate && !busy;
         Row("Always on top", "Keeps the Box window above your other windows. The pin in its title bar does the same.",
             onTop, onTop ? "Turn off" : "Turn on", false, delegate { Extras.OnTop = !onTop; drawn = ""; Refresh(); });
         Row("Update notice", "Asks GitHub for the newest version when this screen opens. Nothing is downloaded.",
@@ -597,6 +607,7 @@ class Home
         if (mode == "mcp") { Agent.Mcp(Console.OpenStandardInput(), Console.OpenStandardOutput()); return 0; }
         if (mode == "agent") { Agent.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
         if (mode == "sound") { Sound.Helper(args.Length > 1 && args[1] == "auto"); return 0; }
+        if (mode == "quiet") { Quiet.Start(); return 0; }
         if (mode == "autostart") { Extras.Autostart(); return 0; }
         Native.SetProcessDPIAware();
         if (mode == "open") return Desktop.Open();
