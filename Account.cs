@@ -99,7 +99,7 @@ static class Account
     // Runs elevated. 0 done, 1 failed (already explained on screen), 2 cancelled.
     public static int Add()
     {
-        var window = (Window)XamlReader.Parse(@"
+        var window = (Window)XamlReader.Parse(Theme.Paint(@"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Title='Second account' Width='460' SizeToContent='Height' WindowStyle='None' ResizeMode='NoResize' WindowStartupLocation='CenterScreen'
         Topmost='True' Background='#000000' Foreground='#FFFFFF' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='14'>
@@ -121,8 +121,8 @@ static class Account
       </StackPanel>
     </StackPanel>
   </Border>
-</Window>");
-        window.Resources.Add(typeof(Button), ((Window)XamlReader.Parse(Home.Xaml)).Resources[typeof(Button)]);
+</Window>"));
+        window.Resources.Add(typeof(Button), ((Window)XamlReader.Parse(Theme.Paint(Home.Xaml))).Resources[typeof(Button)]);
         var name = (TextBox)window.FindName("Name"); var first = (PasswordBox)window.FindName("First"); var again = (PasswordBox)window.FindName("Again");
         var problem = (TextBlock)window.FindName("Problem");
         int result = 2;

@@ -35,6 +35,8 @@ static class Sound
         {
             if (!first) return;
             var icon = new NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath), Text = "Box sound (right-click to stop)", Visible = true, ContextMenuStrip = new ContextMenuStrip() };
+            var menu = icon.ContextMenuStrip;
+            menu.BackColor = Theme.Gdi(Theme.Now.Bar); menu.ForeColor = Theme.Gdi(Theme.Now.Fore); menu.RenderMode = ToolStripRenderMode.System; menu.ShowImageMargin = false;
             icon.ContextMenuStrip.Items.Add("Stop", null, delegate { Application.Exit(); });
             var sender = new Thread(Send) { IsBackground = true };
             sender.Start();

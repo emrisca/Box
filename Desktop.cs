@@ -63,7 +63,7 @@ class MouseLock : IDisposable
 
     IntPtr OnKey(int code, IntPtr message, IntPtr data)
     {
-        const int RightCtrl = 0xA3, LeftCtrl = 0xA2, LeftAlt = 0xA4, RightAlt = 0xA5, Escape = 0x1B;
+        const int RightCtrl = 0xA3, LeftCtrl = 0xA2, LeftAlt = 0xA4, RightAlt = 0xA5, Escape = 0x1B, Enter = 0x0D;
         if (code >= 0 && GetForegroundWindow() == form.Handle)
         {
             // Followed here because the RDP control takes these keys before Windows records them.
@@ -72,6 +72,11 @@ class MouseLock : IDisposable
             if (key == LeftCtrl) ctrl = held;
             if (key == LeftAlt || key == RightAlt) alt = held;
             if (key == Escape && held && ctrl && alt) { form.BeginInvoke(new Action(LetGo)); return (IntPtr)1; }
+            if (key == Enter && held && ctrl && alt && form is BoxForm)
+            {
+                form.BeginInvoke(new Action(delegate { Set(false); ((BoxForm)form).ToggleFull(); }));
+                return (IntPtr)1;
+            }
         }
         if (code >= 0 && Marshal.ReadInt32(data) == RightCtrl && GetForegroundWindow() == form.Handle)
         {
@@ -104,7 +109,7 @@ class MouseLock : IDisposable
         locked = on;
         if (on) Clip(); else Cursor.Clip = Rectangle.Empty;
         form.Text = "Box  -  " + (on ? "mouse kept inside (Right Ctrl frees it)" : "Right Ctrl keeps the mouse inside")
-            + "  -  Ctrl+Alt+Esc leaves Box";
+            + "  -  Ctrl+Alt+Enter full screen  -  Ctrl+Alt+Esc leaves Box";
     }
 
     // A tighter clip inside the window is the RDP control's own mouse capture: leave that one alone.
@@ -127,43 +132,52 @@ class MouseLock : IDisposable
 class BoxForm : Form
 {
     public const int Grip = 5;
-    // The picture never grows past this: more pixels cost frame rate, in the game and in Remote Desktop's encoder.
-    public static readonly Size Largest = new Size(1920, 1080);
-    public int BarHeight;
+    public bool Full, Sizing;   // covering the whole screen; being dragged or resized right now
+    public event Action Settled;   // a drag or resize just ended
     protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x30000; return p; } }   // minimise and maximise boxes
 
     Rectangle before;   // where the window was before it was made large
 
-    // As large as the screen allows, up to the limit.
-    Size Large()
-    {
-        var area = Screen.FromHandle(Handle).WorkingArea;
-        return new Size(Math.Min(area.Width, Largest.Width + 2 * Grip), Math.Min(area.Height, Largest.Height + BarHeight + 2 * Grip));
-    }
+    // The whole of the screen's working area, whatever its size.
+    Size Large() { return Screen.FromHandle(Handle).WorkingArea.Size; }
 
     public bool IsLarge { get { return Size == Large(); } }
+
+    Rectangle windowed;
+
+    // Covers the screen, taskbar included. Ctrl+Alt+Enter and the title bar button both come here.
+    public void ToggleFull()
+    {
+        if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+        Full = !Full;
+        if (Full) { windowed = Bounds; Bounds = Screen.FromHandle(Handle).Bounds; } else Bounds = windowed;
+        Padding = new Padding(Full ? 0 : Grip);
+        if (Settled != null) Settled();
+    }
 
     // Not a Windows "maximise": the window stays an ordinary one, so dragging it around keeps its size.
     public void ToggleMaximize()
     {
+        if (Full) return;
         if (WindowState == FormWindowState.Maximized) { WindowState = FormWindowState.Normal; return; }
         if (IsLarge && !before.IsEmpty) { Bounds = before; return; }
-        var area = Screen.FromHandle(Handle).WorkingArea;
-        var size = Large();
         before = Bounds;
-        Bounds = new Rectangle(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height);
+        Bounds = Screen.FromHandle(Handle).WorkingArea;
+        if (Settled != null) Settled();
     }
 
     protected override void OnResize(EventArgs e)
     {
-        Padding = new Padding(WindowState == FormWindowState.Maximized ? 0 : Grip);
+        Padding = new Padding(Full || WindowState == FormWindowState.Maximized ? 0 : Grip);
         base.OnResize(e);
     }
 
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
-        if (m.Msg != 0x84 || WindowState != FormWindowState.Normal) return;   // WM_NCHITTEST
+        if (m.Msg == 0x231) Sizing = true;                                          // WM_ENTERSIZEMOVE
+        if (m.Msg == 0x232) { Sizing = false; if (Settled != null) Settled(); }     // WM_EXITSIZEMOVE
+        if (m.Msg != 0x84 || Full || WindowState != FormWindowState.Normal) return;   // WM_NCHITTEST
         long at = m.LParam.ToInt64();
         var p = PointToClient(new Point((short)(at & 0xFFFF), (short)((at >> 16) & 0xFFFF)));
         const int corner = 16;
@@ -191,7 +205,7 @@ static class Desktop
     {
         handle.MouseDown += delegate(object s, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left) return;
+            if (e.Button != MouseButtons.Left || (form is BoxForm && ((BoxForm)form).Full)) return;
             if (e.Clicks == 2 && form is BoxForm) { ((BoxForm)form).ToggleMaximize(); return; }
             ReleaseCapture(); SendMessage(form.Handle, 0xA1, (IntPtr)2, IntPtr.Zero);   // as if the title bar was grabbed
         };
@@ -211,21 +225,21 @@ static class Desktop
         float scale; using (var g = form.CreateGraphics()) scale = g.DpiX / 96;
         int height = (int)(36 * scale);
         var tip = new ToolTip();
-        var bar = new Panel { Dock = DockStyle.Top, Height = height, BackColor = Color.FromArgb(12, 12, 12), ForeColor = Color.White };
-        var title = new Label { Dock = DockStyle.Fill, Text = form.Text, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0), ForeColor = Color.FromArgb(154, 154, 154), Font = new Font("Segoe UI", 9) };
+        var bar = new Panel { Dock = DockStyle.Top, Height = height, BackColor = Theme.Gdi(Theme.Now.Bar), ForeColor = Theme.Gdi(Theme.Now.Fore) };
+        var title = new Label { Dock = DockStyle.Fill, Text = form.Text, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0), ForeColor = Theme.Gdi(Theme.Now.Dim), Font = new Font("Segoe UI", 9) };
         form.TextChanged += delegate { title.Text = form.Text; };
         Drag(form, title);
-        var max = BarButton("\uE922", "Maximize", Color.FromArgb(40, 40, 40), delegate { form.ToggleMaximize(); });
+        var max = BarButton("\uE922", "Maximize", Theme.Gdi(Theme.Now.Hover), delegate { form.ToggleMaximize(); });
         form.Resize += delegate { max.Text = form.WindowState == FormWindowState.Maximized || form.IsLarge ? "\uE923" : "\uE922"; };
-        var min = BarButton("\uE921", "Minimize", Color.FromArgb(40, 40, 40), delegate { form.WindowState = FormWindowState.Minimized; });
+        var min = BarButton("\uE921", "Minimize", Theme.Gdi(Theme.Now.Hover), delegate { form.WindowState = FormWindowState.Minimized; });
         var close = BarButton("\uE8BB", "Close", Color.FromArgb(196, 43, 28), delegate { form.Close(); });
         Button mute = null;
-        mute = BarButton("\uE767", "Mute", Color.FromArgb(40, 40, 40), delegate
+        mute = BarButton("\uE767", "Mute", Theme.Gdi(Theme.Now.Hover), delegate
         {
             Sound.Silenced = !Sound.Silenced;
             mute.Text = Sound.Silenced ? "\uE74F" : "\uE767";
             mute.AccessibleName = Sound.Silenced ? "Unmute" : "Mute";
-            mute.ForeColor = Sound.Silenced ? Color.FromArgb(255, 176, 32) : Color.White;
+            mute.ForeColor = Sound.Silenced ? Color.FromArgb(255, 176, 32) : Theme.Gdi(Theme.Now.Fore);
             tip.SetToolTip(mute, mute.AccessibleName + " Box");
             try { Sound.ApplyMute(); } catch (Exception e) { Log("mute failed: " + e.Message); }
         });
@@ -241,19 +255,50 @@ static class Desktop
             pin.AccessibleName = on ? "Stop keeping on top" : "Keep on top";
             tip.SetToolTip(pin, pin.AccessibleName);
         };
-        pin = BarButton("\uE718", "Keep on top", Color.FromArgb(40, 40, 40), delegate { Extras.OnTop = !Extras.OnTop; showPin(); });
+        pin = BarButton("\uE718", "Keep on top", Theme.Gdi(Theme.Now.Hover), delegate { Extras.OnTop = !Extras.OnTop; showPin(); });
         pin.Width = (int)(46 * scale);
         showPin();
         form.Activated += delegate { form.TopMost = Extras.OnTop; };   // Ctrl+Alt+Esc lowers it until you come back
-        bar.Controls.Add(title); bar.Controls.Add(pin); bar.Controls.Add(mute); bar.Controls.Add(min); bar.Controls.Add(max); bar.Controls.Add(close);
+        var full = BarButton("\uE740", "Full screen", Theme.Gdi(Theme.Now.Hover), delegate { form.ToggleFull(); });
+        full.Width = (int)(46 * scale);
+        tip.SetToolTip(full, "Full screen (Ctrl+Alt+Enter)");
+        bar.Controls.Add(title); bar.Controls.Add(pin); bar.Controls.Add(full); bar.Controls.Add(mute); bar.Controls.Add(min); bar.Controls.Add(max); bar.Controls.Add(close);
         form.BackColor = bar.BackColor;
         form.Padding = new Padding(BoxForm.Grip);
         form.ClientSize = new Size(1280 + 2 * BoxForm.Grip, 720 + height + 2 * BoxForm.Grip);
         form.MinimumSize = new Size(640 + 2 * BoxForm.Grip, 360 + height + 2 * BoxForm.Grip);
-        form.BarHeight = height;
-        form.MaximumSize = new Size(BoxForm.Largest.Width + 2 * BoxForm.Grip, BoxForm.Largest.Height + height + 2 * BoxForm.Grip);
         form.Controls.Add(bar);
         picture.BringToFront();   // so it fills what the bar leaves
+
+        // In full screen the bar is hidden. Resting the pointer on the top edge lays it over the picture, without
+        // resizing the picture; moving away hides it again.
+        var reveal = new System.Windows.Forms.Timer { Interval = 100 };
+        bool wasFull = false;
+        int resting = 0;
+        reveal.Tick += delegate
+        {
+            if (form.Full != wasFull)
+            {
+                wasFull = form.Full; resting = 0;
+                full.Text = wasFull ? "\uE73F" : "\uE740";
+                full.AccessibleName = wasFull ? "Leave full screen" : "Full screen";
+                if (wasFull) bar.Visible = false;
+                else { bar.Dock = DockStyle.Top; bar.Visible = true; picture.BringToFront(); }
+            }
+            if (!form.Full) return;
+            var screen = Screen.FromControl(form).Bounds;
+            var at = Cursor.Position;
+            resting = at.Y <= screen.Top + 1 && screen.Contains(at) && Control.MouseButtons == MouseButtons.None ? resting + 1 : 0;
+            if (!bar.Visible && resting >= 3)
+            {
+                bar.Dock = DockStyle.None;
+                bar.SetBounds(0, 0, form.ClientSize.Width, height);
+                bar.Visible = true; bar.BringToFront();
+            }
+            else if (bar.Visible && at.Y > screen.Top + height) bar.Visible = false;
+        };
+        form.Disposed += delegate { reveal.Dispose(); };
+        reveal.Start();
     }
 
     public static void Log(string text)
@@ -269,17 +314,17 @@ static class Desktop
         float scale; using (var g = owner.CreateGraphics()) scale = g.DpiX / 96;
         Func<int, int> px = delegate(int v) { return (int)(v * scale); };
         var ask = new Form { Text = title, ClientSize = new Size(px(440), px(190)), FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterParent,
-            ShowInTaskbar = false, BackColor = Color.Black, ForeColor = Color.White, Font = new Font("Segoe UI", 10) };
+            ShowInTaskbar = false, BackColor = Theme.Gdi(Theme.Now.Back), ForeColor = Theme.Gdi(Theme.Now.Fore), Font = new Font("Segoe UI", 10) };
         ask.Controls.Add(new Label { Text = title, Location = new Point(px(20), px(18)), AutoSize = true, Font = new Font("Segoe UI Semibold", 13) });
-        ask.Controls.Add(new Label { Text = text, Location = new Point(px(20), px(54)), Size = new Size(px(400), px(72)), ForeColor = Color.FromArgb(154, 154, 154) });
+        ask.Controls.Add(new Label { Text = text, Location = new Point(px(20), px(54)), Size = new Size(px(400), px(72)), ForeColor = Theme.Gdi(Theme.Now.Dim) });
         int chosen = names.Length - 1;
         for (int i = 0; i < names.Length; i++)
         {
             int index = i;
             var button = new Button { Text = names[i], Location = new Point(px(20 + i * 136), px(136)), Size = new Size(px(128), px(36)), FlatStyle = FlatStyle.Flat };
-            button.FlatAppearance.BorderColor = Color.FromArgb(60, 60, 60);
+            button.FlatAppearance.BorderColor = Theme.Gdi(Theme.Now.Line);
             button.Click += delegate { chosen = index; ask.Close(); };
-            if (i == 0) { button.BackColor = Color.White; button.ForeColor = Color.Black; ask.AcceptButton = button; }
+            if (i == 0) { button.BackColor = Theme.Gdi(Theme.Now.Fore); button.ForeColor = Theme.Gdi(Theme.Now.Back); ask.AcceptButton = button; }
             if (i == names.Length - 1) ask.CancelButton = button;
             ask.Controls.Add(button);
         }
@@ -335,26 +380,38 @@ static class Desktop
         ((System.ComponentModel.ISupportInitialize)rdp).EndInit();
 
         AddBar(form, rdp);
-        bool closing = false, signedIn = false, light = Extras.Light;
+        bool closing = false, signedIn = false;
+        string limit = Extras.Picture;
+        int refused = 0;
         DateTime recovered = DateTime.MinValue;   // last automatic reconnect
-        // Once the window has stopped changing size, give the second desktop the same resolution.
-        var fit = new System.Windows.Forms.Timer { Interval = 400 };
+        // Once the window has stopped changing size, give the second desktop the same resolution. While it is
+        // still being dragged the picture is only stretched, which stays smooth.
+        var fit = new System.Windows.Forms.Timer { Interval = 150 };
         Size sent = new Size(1280, 720);
+        Action soon = delegate { fit.Stop(); fit.Interval = 150; fit.Start(); };
         fit.Tick += delegate
         {
+            if (form.Sizing) return;   // not while the mouse still holds the edge
             fit.Stop();
-            var size = new Size(rdp.Width & ~1, rdp.Height);
-            if (light || !signedIn || form.WindowState == FormWindowState.Minimized || size == sent) return;
+            if (!signedIn || form.WindowState == FormWindowState.Minimized) return;
+            var size = Extras.Fit(rdp.Width, rdp.Height, limit);
+            if (size == sent) return;
             try
             {
                 dynamic client = rdp.Ocx;
                 client.UpdateSessionDisplaySettings((uint)size.Width, (uint)size.Height, (uint)size.Width, (uint)size.Height, 0u, 100u, 100u);
-                sent = size;
+                sent = size; refused = 0;
                 Log("resolution " + size.Width + "x" + size.Height);
             }
-            catch (Exception e) { Log("resolution stays, picture is scaled: " + e.Message); }
+            catch (Exception e)
+            {
+                // Windows refuses for a few seconds after signing in, so ask again before giving up.
+                if (++refused < 10) { fit.Interval = 1000; fit.Start(); }
+                else Log("resolution stays, picture is scaled: " + e.Message);
+            }
         };
-        rdp.SizeChanged += delegate { fit.Stop(); fit.Start(); };
+        rdp.SizeChanged += delegate { soon(); };
+        form.Settled += soon;
         form.Shown += delegate
         {
             try
@@ -381,7 +438,7 @@ static class Desktop
                 ((IMsRdpExtendedSettings)rdp.Ocx).set_Property("AllowRelativeMouseMode", ref yes);
                 ComEventsHelper.Combine(rdp.Ocx, Events, OnLoginComplete, new Action(delegate
                 {
-                    Log("signed in"); signedIn = true; fit.Start();
+                    Log("signed in"); signedIn = true; refused = 0; soon();
                     string who = Account.SessionUser();
                     if (Account.InUse && who != "" && !who.Equals(Account.Name, StringComparison.OrdinalIgnoreCase))
                         form.BeginInvoke(new Action(delegate { Choose(form, "Signed in as " + who, "Box asked for " + Account.Name + " but Windows signed in your own account.", "OK"); }));
@@ -408,7 +465,7 @@ static class Desktop
                         }
                         try
                         {
-                            sent = light ? new Size(1280, 720) : new Size(rdp.Width & ~1, rdp.Height);
+                            sent = Extras.Fit(rdp.Width, rdp.Height, limit);
                             client.DesktopWidth = sent.Width;
                             client.DesktopHeight = sent.Height;
                             Log(recover ? "reconnecting by itself" : "reconnecting");

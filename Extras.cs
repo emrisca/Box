@@ -1,6 +1,7 @@
 // Optional extras. None of them needs administrator permission.
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Text.RegularExpressions;
@@ -20,9 +21,19 @@ static class Extras
     }
 
     public static bool OnTop { get { return Get("OnTop") == "1"; } set { Set("OnTop", value ? "1" : ""); } }
-    // The second desktop stays at 1280x720 and is stretched to the window, which is less work for the PC.
-    public static bool Light { get { return Get("Light") == "1"; } set { Set("Light", value ? "1" : ""); } }
-    public static bool Updates { get { return Get("Updates") == "1"; } set { Set("Updates", value ? "1" : ""); } }
+    public static string ThemeId { get { return Get("Theme"); } set { Set("Theme", value); } }
+    // The most pixels the second desktop may have: "" to match the window, or "1440", "1080", "720". A lower
+    // limit is stretched to the window and is less work for the PC.
+    public static string Picture { get { return Get("Picture"); } set { Set("Picture", value); } }
+    public static bool Updates { get { return Get("Updates") != "0"; } set { Set("Updates", value ? "" : "0"); } }   // on unless turned off
+
+    // The session size for a picture of this size: same shape, no more than the limit, even width.
+    public static Size Fit(int width, int height, string limit)
+    {
+        int most = limit == "1440" ? 1440 : limit == "1080" ? 1080 : limit == "720" ? 720 : 0;
+        double scale = most == 0 ? 1 : Math.Min(1, Math.Min(most * 16.0 / 9 / width, (double)most / height));
+        return new Size((int)Math.Round(width * scale) & ~1, (int)Math.Round(height * scale));
+    }
 
     // What to open when the second desktop signs in: "" for nothing, "roblox", or the path of a program or shortcut.
     public static string Opens

@@ -151,6 +151,29 @@ class Home
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <Style TargetType='ContextMenu'>
+      <Setter Property='Foreground' Value='#FFFFFF'/><Setter Property='FontFamily' Value='Segoe UI Variable Text, Segoe UI'/><Setter Property='FontSize' Value='14'/>
+      <Setter Property='Template'><Setter.Value>
+        <ControlTemplate TargetType='ContextMenu'>
+          <Border Background='#0C0C0C' BorderBrush='#333333' BorderThickness='1' CornerRadius='8' Padding='4' MinWidth='190'>
+            <StackPanel IsItemsHost='True'/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType='MenuItem'>
+      <Setter Property='Foreground' Value='#FFFFFF'/><Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='Template'><Setter.Value>
+        <ControlTemplate TargetType='MenuItem'>
+          <Border x:Name='b' Background='#0C0C0C' BorderThickness='1' BorderBrush='#0C0C0C' CornerRadius='8' Padding='12,8'>
+            <ContentPresenter ContentSource='Header'/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='#FFFFFF'/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
   </Window.Resources>
   <Border BorderBrush='#262626' BorderThickness='1'>
   <StackPanel>
@@ -160,13 +183,16 @@ class Home
     <TextBlock Text='Box' Margin='14,0,0,0' VerticalAlignment='Center' FontSize='12' Foreground='#9A9A9A'/>
   </DockPanel>
   <StackPanel Margin='32,24,32,24'>
+    <DockPanel>
+    <Border x:Name='Flower' DockPanel.Dock='Right' Width='104' Height='94' Margin='0,-20,0,-22' Visibility='Collapsed' ClipToBounds='True'/>
     <StackPanel Orientation='Horizontal'>
       <Image x:Name='Mark' Width='40' Height='40' Margin='0,0,14,0'/>
       <StackPanel>
         <TextBlock Text='Box' FontSize='24' FontWeight='SemiBold'/>
-        <TextBlock Text='A second desktop in a window. Play in it, click out to get back.' Foreground='#9A9A9A'/>
+        <TextBlock Text='A second desktop in a window.' Foreground='#9A9A9A'/>
       </StackPanel>
     </StackPanel>
+    </DockPanel>
     <Border BorderBrush='#262626' BorderThickness='1' CornerRadius='12' Padding='16,14' Margin='0,22,0,0'>
       <DockPanel>
         <Ellipse x:Name='Light' Width='12' Height='12' Margin='0,0,14,0' VerticalAlignment='Center'/>
@@ -188,6 +214,7 @@ class Home
         <TextBlock TextWrapping='Wrap' Foreground='#9A9A9A' LineHeight='22'>
           Close Roblox on your main desktop first. When Box asks you to sign in, type your Windows password, not your PIN.<LineBreak/>
           <Run Foreground='#FFFFFF'>Right Ctrl</Run> keeps the mouse inside the window.<LineBreak/>
+          <Run Foreground='#FFFFFF'>Ctrl+Alt+Enter</Run> fills the whole screen, and back.<LineBreak/>
           <Run Foreground='#FFFFFF'>Ctrl+Alt+Esc</Run> gets you out of Box, even when it fills the screen.<LineBreak/>
           <Run Foreground='#FFFFFF'>Shift Lock, then Ctrl+Alt+\</Run> lets the camera turn without hitting an edge.
         </TextBlock>
@@ -204,7 +231,9 @@ class Home
   </Border>
 </Window>";
 
-    readonly Window window = (Window)XamlReader.Parse(Xaml);
+    readonly Window window = (Window)XamlReader.Parse(Theme.Paint(Xaml));
+    readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+    static bool openOptions;   // so a theme change reopens on the same tab
     readonly TextBlock status;
     readonly Button start, signOut, remove;
     readonly StackPanel rows;
@@ -235,7 +264,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Extras.OnTop = false; Extras.Light = false; Extras.Updates = false;
+                Extras.Opens = ""; Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = "";
             });
         };
 
@@ -243,18 +272,24 @@ class Home
         Action<bool> tab = delegate(bool second)
         {
             options = second; drawn = "";
-            (second ? optionsTab : setupTab).BorderBrush = Brushes.White;
+            (second ? optionsTab : setupTab).BorderBrush = Theme.Brush(Theme.Now.Fore);
             (second ? setupTab : optionsTab).ClearValue(Control.BorderBrushProperty);
             Refresh();
         };
         setupTab.Click += delegate { tab(false); };
         optionsTab.Click += delegate { tab(true); };
-        tab(false);
+        tab(openOptions);
+        if (Theme.Now.Flower)
+        {
+            var flower = (Border)window.FindName("Flower");
+            flower.Background = new ImageBrush(Theme.Art()) { Stretch = Stretch.Uniform, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(885, 235, 960, 870) };
+            flower.Visibility = Visibility.Visible;
+        }
         var update = (Button)window.FindName("Update");
         update.Click += delegate { Process.Start(new ProcessStartInfo(Extras.Releases) { UseShellExecute = true }); };
         if (Extras.Updates) LookForUpdate();
 
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        window.Closed += delegate { timer.Stop(); };
         timer.Tick += delegate { Refresh(); };
         timer.Start();
         Refresh();
@@ -297,12 +332,13 @@ class Home
         string account = Account.Name;
         bool separate = Account.InUse, current = account == null || Account.CopyIsCurrent;
         string opens = Extras.Opens;
-        bool onTop = Extras.OnTop, light = Extras.Light, updates = Extras.Updates;
-        string now = "" + options + opens + onTop + light + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
+        string picture = Extras.Picture;
+        bool onTop = Extras.OnTop, updates = Extras.Updates;
+        string now = "" + options + opens + onTop + picture + updates + account + separate + current + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
-        if (options) { Options(opens, onTop, light, updates, separate); return; }
+        if (options) { Options(opens, onTop, picture, updates, separate); return; }
         Row("Second desktop", "Required. Lets Windows open the desktop that Box shows.", desktop, desktop ? "Turn off" : "Turn on", true,
             delegate { Elevate("desktop", !desktop, null); });
         Row("Smooth picture", "About 60 frames a second instead of 30.", smooth, smooth ? "Turn off" : "Turn on", true,
@@ -323,8 +359,8 @@ class Home
             });
         if (account != null)
         {
-            var menu = new ContextMenu();
-            var item = new MenuItem { Header = "Remove " + account + " and its files", Foreground = Brushes.Black };
+            var menu = Menu(null);
+            var item = Item("Remove " + account + " and its files");
             item.Click += delegate
             {
                 if (Account.SessionUser().Equals(account, StringComparison.OrdinalIgnoreCase)) { status.Text = "Sign out of Box first."; return; }
@@ -338,34 +374,66 @@ class Home
             delegate { Settings.SetSound(!sound); drawn = ""; status.Text = sound ? "Sound helper off." : "Done. It starts at the next Box sign in."; Refresh(); });
     }
 
-    void Options(string opens, bool onTop, bool light, bool updates, bool separate)
+    ContextMenu Menu(UIElement under)
     {
-        string name = opens == "" ? "Nothing" : opens == "roblox" ? "Roblox" : System.IO.Path.GetFileNameWithoutExtension(opens);
-        var pick = Row("Open at start", separate ? "Works only while Box signs in as you." : "Opens when Box signs in: " + name + ".",
-            opens != "", "Choose", false, delegate { });
-        var menu = new ContextMenu { PlacementTarget = pick, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        Action<string, Func<string>> choice = delegate(string header, Func<string> value)
+        var menu = new ContextMenu { Style = (Style)window.Resources[typeof(ContextMenu)] };
+        if (under != null) { menu.PlacementTarget = under; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom; }
+        return menu;
+    }
+
+    MenuItem Item(string header) { return new MenuItem { Header = header, Style = (Style)window.Resources[typeof(MenuItem)] }; }
+
+    // A row with a drop-down: what is picked now, and the choices. A choice returning null changes nothing.
+    void Choice(string title, string text, string picked, bool enabled, string[] names, Func<string>[] values, Action<string> chosen)
+    {
+        var button = Row(title, text, null, picked + "  \u25BE", false, delegate { });
+        button.MinWidth = 170;
+        button.IsEnabled = enabled && !busy;
+        var menu = Menu(button);
+        for (int i = 0; i < names.Length; i++)
         {
-            var item = new MenuItem { Header = header, Foreground = Brushes.Black };
-            item.Click += delegate
-            {
-                string chosen = value();
-                if (chosen == null) return;
-                Extras.Opens = chosen; drawn = ""; status.Text = "Saved. It applies the next time Box signs in."; Refresh();
-            };
+            var value = values[i];
+            var item = Item((names[i] == picked ? "\u25CF  " : "     ") + names[i]);
+            item.Click += delegate { string v = value(); if (v != null) chosen(v); };
             menu.Items.Add(item);
-        };
-        choice("Nothing", delegate { return ""; });
-        choice("Roblox", delegate { return "roblox"; });
-        choice("A program or shortcut...", delegate
+        }
+        button.Click += delegate { menu.IsOpen = true; };
+    }
+
+    static Func<string> Fixed(string value) { return delegate { return value; }; }
+
+    // A new start screen in the new colours, where the old one was.
+    void Restyle(string theme)
+    {
+        Extras.ThemeId = theme;
+        openOptions = true;
+        var next = new Home();
+        next.window.WindowStartupLocation = WindowStartupLocation.Manual;
+        next.window.Left = window.Left; next.window.Top = window.Top;
+        next.window.Show();
+        window.Close();
+    }
+
+    void Options(string opens, bool onTop, string picture, bool updates, bool separate)
+    {
+        var themes = new string[Theme.All.Length]; var ids = new Func<string>[Theme.All.Length];
+        for (int i = 0; i < themes.Length; i++) { themes[i] = Theme.All[i].Name; ids[i] = Fixed(Theme.All[i].Id); }
+        Choice("Theme", "Colours for Box. An open Box window changes when you next open it.", Theme.Now.Name, true, themes, ids, Restyle);
+        string[] sizes = { "Match window", "Up to 1440p", "Up to 1080p", "720p" }, limits = { "", "1440", "1080", "720" };
+        int size = Math.Max(0, Array.IndexOf(limits, picture));
+        Choice("Picture size", "Lower is smoother in a big window. Applies when you next open Box.", sizes[size], true, sizes,
+            new[] { Fixed(limits[0]), Fixed(limits[1]), Fixed(limits[2]), Fixed(limits[3]) },
+            delegate(string limit) { Extras.Picture = limit; drawn = ""; Refresh(); });
+        string name = opens == "" ? "Nothing" : opens == "roblox" ? "Roblox" : System.IO.Path.GetFileNameWithoutExtension(opens);
+        Func<string> browse = delegate
         {
             var file = new OpenFileDialog { Filter = "Programs and shortcuts|*.exe;*.lnk;*.url", DereferenceLinks = false };
             return file.ShowDialog(window) == true ? file.FileName : null;
-        });
-        pick.Click += delegate { menu.IsOpen = true; };
-        pick.IsEnabled = !busy && !separate;
-        Row("Light picture", "Runs Box at 720p and stretches it to the window. Easier on your PC. Applies when you next open Box.",
-            light, light ? "Turn off" : "Turn on", false, delegate { Extras.Light = !light; drawn = ""; Refresh(); });
+        };
+        Choice("Open at start", separate ? "Works only while Box signs in as you." : "Opens when Box signs in.",
+            name.Length > 16 ? name.Substring(0, 15) + "\u2026" : name, !separate, new[] { "Nothing", "Roblox", "A program or shortcut..." },
+            new[] { Fixed(""), Fixed("roblox"), browse },
+            delegate(string what) { Extras.Opens = what; drawn = ""; status.Text = "Saved. It applies the next time Box signs in."; Refresh(); });
         Row("Always on top", "Keeps the Box window above your other windows. The pin in its title bar does the same.",
             onTop, onTop ? "Turn off" : "Turn on", false, delegate { Extras.OnTop = !onTop; drawn = ""; Refresh(); });
         Row("Update notice", "Asks GitHub for the newest version when this screen opens. Nothing is downloaded.",
@@ -415,7 +483,7 @@ class Home
     // Asks for the password in Box's own dark window. It goes straight into Settings.Remember.
     void AskPassword()
     {
-        var ask = (Window)XamlReader.Parse(@"
+        var ask = (Window)XamlReader.Parse(Theme.Paint(@"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Title='Save password' Width='460' SizeToContent='Height' WindowStyle='None' ResizeMode='NoResize' WindowStartupLocation='CenterOwner'
         ShowInTaskbar='False' Background='#000000' Foreground='#FFFFFF' FontFamily='Segoe UI Variable Text, Segoe UI' FontSize='14'>
@@ -434,7 +502,7 @@ class Home
       </StackPanel>
     </StackPanel>
   </Border>
-</Window>");
+</Window>"));
         ask.Owner = window;
         ask.Resources.Add(typeof(Button), window.Resources[typeof(Button)]);
         var account = (TextBox)ask.FindName("Account"); var secret = (PasswordBox)ask.FindName("Secret");
@@ -452,22 +520,23 @@ class Home
         drawn = ""; status.Text = saved ? "Password saved. It is used the next time Box connects." : "Nothing was saved."; Refresh();
     }
 
-    Button Row(string title, string text, bool on, string action, bool admin, Action click)
+    Button Row(string title, string text, bool? on, string action, bool admin, Action click)
     {
-        var line = new DockPanel { Margin = new Thickness(0, 12, 0, 12) };
+        var line = new DockPanel { Margin = new Thickness(0, 9, 0, 9) };
         var button = new Button { Content = action, MinWidth = 130, IsEnabled = !busy, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0),
             ToolTip = admin ? "Asks for administrator permission" : "No administrator permission needed" };
         System.Windows.Automation.AutomationProperties.SetName(button, title + ": " + action);
         button.Click += delegate { click(); };
         DockPanel.SetDock(button, Dock.Right); line.Children.Add(button);
         var dot = new System.Windows.Shapes.Ellipse { Width = 9, Height = 9, Margin = new Thickness(0, 6, 14, 0), VerticalAlignment = VerticalAlignment.Top,
-            Stroke = Brushes.White, StrokeThickness = 1.5, Fill = on ? Brushes.White : Brushes.Transparent };
+            Stroke = Theme.Brush(Theme.Now.Fore), StrokeThickness = 1.5, Fill = on == true ? Theme.Brush(Theme.Now.Fore) : Brushes.Transparent };
+        if (on == null) dot.Visibility = Visibility.Collapsed;
         DockPanel.SetDock(dot, Dock.Left); line.Children.Add(dot);
         var words = new StackPanel();
-        words.Children.Add(new TextBlock { Text = title + (on ? "  ·  on" : "  ·  off") + (admin ? "  ·  admin" : ""), FontWeight = FontWeights.SemiBold });
-        words.Children.Add(new TextBlock { Text = text, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)), TextWrapping = TextWrapping.Wrap });
+        words.Children.Add(new TextBlock { Text = title + (on == null ? "" : on == true ? "  ·  on" : "  ·  off") + (admin ? "  ·  admin" : ""), FontWeight = FontWeights.SemiBold });
+        words.Children.Add(new TextBlock { Text = text, Foreground = Theme.Brush(Theme.Now.Dim), TextWrapping = TextWrapping.Wrap });
         line.Children.Add(words);
-        rows.Children.Add(new Border { BorderBrush = new SolidColorBrush(Color.FromRgb(0x26, 0x26, 0x26)), BorderThickness = new Thickness(0, 1, 0, 0), Child = line });
+        rows.Children.Add(new Border { BorderBrush = Theme.Brush(Theme.Now.Card), BorderThickness = new Thickness(0, 1, 0, 0), Child = line });
         return button;
     }
 
