@@ -53,6 +53,8 @@ static class Checks
         Check(Risk.Control("button \"Delete\"") && Risk.Control("button \"Buy now\"") && !Risk.Control("button \"Open\""), "risky button names");
         Check(Risk.MessageBox("edit \"Message #general\"") && !Risk.MessageBox("edit \"Search\""), "message boxes");
         Check(Risk.Command("del x") && !Risk.Command("dir"), "risky commands");
+        var none = new Dictionary<string, object>();
+        Check(AgentHost.Patience("apps", none) > 110000 && AgentHost.Patience("download", none) > 130000, "installs and downloads are waited for");
         Check(Risk.Runnable("a.EXE") && Risk.Runnable("a.msi") && !Risk.Runnable("a.zip") && !Risk.Runnable("a.jpg"), "what runs");
     }
 
@@ -103,6 +105,19 @@ static class Checks
                 }
                 window.Close();
             }
+            // A 720 pixel screen less the taskbar: everything still fits, with Start Box on it.
+            Home.ShortScreen = 672;
+            var small = Activator.CreateInstance(typeof(Home), true);
+            var view = (System.Windows.Window)typeof(Home).GetField("window", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(small);
+            view.Left = -3000; view.WindowStartupLocation = System.Windows.WindowStartupLocation.Manual; view.ShowActivated = false; view.Show();
+            foreach (var tab in new[] { "SetupTab", "AgentTab", "OptionsTab" })
+            {
+                ((System.Windows.Controls.Button)view.FindName(tab)).RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                view.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+                Check(view.ActualHeight <= 673, tab + " fits a short screen: " + view.ActualHeight);
+            }
+            view.Close();
+            Home.ShortScreen = 0;
         }
         finally { Extras.ThemeId = before; }
     }

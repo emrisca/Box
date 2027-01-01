@@ -246,6 +246,31 @@ class Home
 </Window>";
 
     readonly Window window = (Window)XamlReader.Parse(Theme.Paint(Xaml));
+    internal static double ShortScreen;   // the checks: pretend the screen is only this tall
+
+    // The window must fit the screen with Start Box in view. The list of switches gives way first and scrolls;
+    // on a short screen (720 pixels, or 1080 at 150%) the tips go too.
+    void Fit()
+    {
+        var work = SystemParameters.WorkArea;
+        double room = ShortScreen > 0 ? ShortScreen : work.Height;
+        var scroll = (ScrollViewer)window.FindName("Scroll");
+        var tips = (Border)window.FindName("Tips");
+        tips.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
+        double free = 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            scroll.MaxHeight = 120; window.UpdateLayout();
+            free = room - (window.ActualHeight - scroll.ActualHeight);
+            if (free >= 220 || tips.Visibility != Visibility.Visible) break;
+            tips.Visibility = Visibility.Collapsed;
+        }
+        scroll.MaxHeight = Math.Max(120, free);
+        window.UpdateLayout();
+        // Centring happened at the old height: keep the title bar and the bottom on the screen.
+        if (ShortScreen == 0 && window.IsLoaded && (window.Top < work.Top || window.Top + window.ActualHeight > work.Bottom))
+            window.Top = Math.Max(work.Top, Math.Min(window.Top, work.Bottom - window.ActualHeight));
+    }
     readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
     static int openPage;   // so a theme change reopens on the same tab
     readonly TextBlock status;
@@ -293,9 +318,6 @@ class Home
         Action<int> tab = delegate(int chosen)
         {
             page = chosen; drawn = "";
-            ((Border)window.FindName("Tips")).Visibility = chosen == 0 ? Visibility.Visible : Visibility.Collapsed;
-            // Without the tips the settings have more room.
-            ((ScrollViewer)window.FindName("Scroll")).MaxHeight = Math.Max(240, SystemParameters.WorkArea.Height - (chosen == 0 ? 660 : 430));
             for (int i = 0; i < tabs.Length; i++)
                 if (i == chosen) tabs[i].BorderBrush = Theme.Brush(Theme.Now.Accent); else tabs[i].ClearValue(Control.BorderBrushProperty);
             Refresh();
@@ -380,6 +402,7 @@ class Home
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
+        window.Dispatcher.BeginInvoke(new Action(Fit), DispatcherPriority.Loaded);   // once the rows are in
         if (Account.Stale)   // on every tab, above everything else
             Row("Helpers are out of date", "Box has changed since it was copied for other accounts, so they still run the old one. Afterwards, sign out of Box and start it again.", null,
                 "Update", true, delegate { Elevate("share", true, null); });

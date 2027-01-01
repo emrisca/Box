@@ -869,6 +869,13 @@ class AgentHost
         return Agent.Text(answer, "steps");
     }
 
+    // How long to wait for the helper: always longer than the slowest thing that action allows itself.
+    internal static int Patience(string action, Message request)
+    {
+        if (action == "run" || action == "wait_for") return (Agent.Seconds(request) + 20) * 1000;
+        return action == "apps" || action == "download" || action == "set_wallpaper" ? 180000 : 45000;
+    }
+
     Message ToHands(Message request, string action)
     {
         lock (turn)
@@ -879,7 +886,7 @@ class AgentHost
                 request["cursor"] = Extras.AgentCursor;
                 Agent.Send(hands, request);
                 var wait = answers.ReadLineAsync();
-                int patience = action == "run" || action == "wait_for" ? (Agent.Seconds(request) + 20) * 1000 : 45000;
+                int patience = Patience(action, request);
                 if (!wait.Wait(patience)) throw new IOException("the helper inside Box did not answer");
                 if (wait.Result == null) throw new IOException("the helper inside Box closed");
                 return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Message>(wait.Result);

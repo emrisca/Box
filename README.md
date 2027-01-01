@@ -15,7 +15,7 @@ It has its own windows, mouse and keyboard focus, so you can run a game, a long 
 You need Windows 11. I have only tested it on Windows 11 Pro (25H2).
 
 1. Download the zip from the [latest release](https://github.com/emrisca/Box/releases/latest) and extract it to a folder you will keep. Or download this repo and double-click `build.cmd`, which uses the compiler that ships with Windows.
-2. Open `Box.exe`. It is not signed, so Windows may warn you the first time.
+2. Open `Box.exe`. It is not signed, so the first time Windows says **Windows protected your PC**. Click **More info**, then **Run anyway**.
 3. Turn on **Second desktop**. The other switches are optional.
 4. When the light turns green, click **Start Box**. If Windows asks you to sign in, use your password, not your PIN.
 
