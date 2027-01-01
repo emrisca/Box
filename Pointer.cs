@@ -159,7 +159,7 @@ static class Pointer
     // sheet, so that the label can go to the other side and stay on screen.
     static void Paint()
     {
-        var screen = Screen.PrimaryScreen.Bounds;
+        var screen = Agent.Desktop_();
         bool left = tip.X > screen.Right - Px(300), above = tip.Y > screen.Bottom - Px(100);
         float x = left ? 360 : 40, y = above ? 110 : 40;
         using (var picture = new Bitmap(Px(400), Px(180), PixelFormat.Format32bppArgb))

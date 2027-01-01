@@ -201,7 +201,7 @@ static partial class Desk
     // ------------------------------------------------------------ waiting
     static byte[] Glance()
     {
-        var screen = Screen.PrimaryScreen.Bounds;
+        var screen = Agent.Desktop_();
         using (var full = new Bitmap(screen.Width, screen.Height))
         using (var small = new Bitmap(96, 54))
         {

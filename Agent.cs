@@ -107,7 +107,10 @@ static class Agent
         }
     }
 
-    static double Scale() { return Math.Min(1.0, (double)Widest / Screen.PrimaryScreen.Bounds.Width); }
+    // Asked fresh each time: Screen.PrimaryScreen keeps the old size after the Box window is resized.
+    public static Rectangle Desktop_() { return new Rectangle(0, 0, GetSystemMetrics(0), GetSystemMetrics(1)); }
+
+    static double Scale() { return Math.Min(1.0, (double)Widest / Agent.Desktop_().Width); }
 
     // Seconds an action may take, from the request, within limits. The host waits a little longer than this.
     public static int Seconds(Message m)
@@ -120,7 +123,7 @@ static class Agent
     static void Move(Message m, string x, string y)
     {
         if (x == "x" && Text(m, "ref") != "") { var at = Desk.Centre(Text(m, "ref")); Pointer.Glide(at, Caption(m, "Clicking " + Desk.Name(Text(m, "ref"))), Desk.Bounds(Text(m, "ref"))); return; }
-        var screen = Screen.PrimaryScreen.Bounds;
+        var screen = Agent.Desktop_();
         int px = (int)Math.Round(Number(m, x) / Scale()), py = (int)Math.Round(Number(m, y) / Scale());
         if (px < 0 || py < 0 || px >= screen.Width || py >= screen.Height) throw new ArgumentException("that position is outside the screen");
         string what = Text(m, "action") == "scroll" ? "Scrolling" : Text(m, "action") == "drag" ? "Dragging" : "Clicking";
@@ -199,7 +202,7 @@ static class Agent
 
     static Message Screenshot(Message m)
     {
-        var screen = Screen.PrimaryScreen.Bounds;
+        var screen = Agent.Desktop_();
         double scale = Scale();
         var small = new Bitmap((int)Math.Round(screen.Width * scale), (int)Math.Round(screen.Height * scale));
         using (var full = new Bitmap(screen.Width, screen.Height))
