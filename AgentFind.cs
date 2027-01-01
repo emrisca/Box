@@ -29,6 +29,9 @@ static partial class Desk
             // Things you can act on come before plain labels.
             var usable = matches.FindAll(m => " text group image pane window document titlebar ".IndexOf(" " + m[1] + " ") < 0);
             if (usable.Count > 0) matches = usable;
+            // A list's scrollbar carries the list's name; the list is what was meant.
+            var content = matches.FindAll(m => m[1] != "scrollbar");
+            if (content.Count > 0) matches = content;
             // The same spot listed twice (a list item and the link inside it) is one thing.
             var one = new List<string[]>();
             foreach (var m in matches)
