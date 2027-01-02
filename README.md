@@ -80,6 +80,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 - The agent can ask you a question, or ask you to sign in, in a small window on your desktop. Never type a password there.
 - Your own mouse stays where you put it while an agent works.
 - Agents cannot see or do anything while your PC is locked; Box tells them so.
+- While an agent is working, the Box window is view only, so your mouse passing over it cannot move the agent's pointer. **Take over** gives you control; it also comes back on its own 30 seconds after the agent stops.
 - A click by position is refused if another window, or different content, has turned up at that spot since the agent last looked.
 - **Phone viewer** (off): watch Box from your phone or another computer, **Take over**, **Stop** and answer the agent's questions. No clicking or typing from there. **Allow or Deny from the phone** is a separate switch, off by default. It needs [Tailscale](https://tailscale.com) on both devices, listens on your Tailscale address only, and opens with a link that holds a secret key. Anyone who has the link and is on your tailnet can use it. It works while the Box window is open.
 - Replay pictures are kept small: the newest 200, at most 50 MB and a week old.

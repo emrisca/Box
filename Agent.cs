@@ -376,18 +376,18 @@ static partial class Agent
             if (run.Count == 0) return;
             if (SendInput(run.Count, run.ToArray(), Marshal.SizeOf(typeof(Input))) != run.Count) throw new Exception("Windows did not accept the input");
             run.Clear();
-            Thread.Sleep(8);
+            Thread.Sleep(1);
         };
         foreach (char c in text.Replace("\r\n", "\n"))
         {
-            if (c == '\n' || c == '\t') { send(); Chord(c == '\n' ? "enter" : "tab"); Thread.Sleep(8); continue; }
+            if (c == '\n' || c == '\t') { send(); Chord(c == '\n' ? "enter" : "tab"); Thread.Sleep(60); continue; }   // let the new line settle
             foreach (int flags in new[] { 4, 6 })   // the character itself, whatever the keyboard layout
             {
                 var i = new Input { type = 1 };
                 i.data.keyboard.scan = (short)c; i.data.keyboard.flags = flags;
                 run.Add(i);
             }
-            if (run.Count >= 32 && !char.IsHighSurrogate(c)) send();   // never split one character
+            if (run.Count >= 2 && !char.IsHighSurrogate(c)) send();   // one at a time: new Notepad scrambles bursts
         }
         send();
     }

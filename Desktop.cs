@@ -352,12 +352,20 @@ static class Desktop
     }
 
     // Agent mode: the pipes, and a marker in the title bar that says so and stops the agent when clicked.
-    static void AddAgent(BoxForm form)
+    static void AddAgent(BoxForm form, Control picture)
     {
         form.Agentic = true;
         var host = new AgentHost(Path.Combine(Application.StartupPath, "agent.log"), Account.InUse ? Account.Sid(Account.Chosen) : null);
+        // While an agent is at work the picture is view only. Otherwise your mouse, merely passing over Box, moves the
+        // agent's pointer and loses your own arrow. Take over gives it back to you at once.
+        Action share = delegate
+        {
+            bool watching = !host.Paused && !host.Stopped && !host.Teaching && (DateTime.Now - host.LastUsed).TotalSeconds < 30;
+            if (picture.Enabled == watching) picture.Enabled = !watching;
+        };
         host.Asked += delegate
         {
+            form.BeginInvoke(share);
             // Minimised some other way, such as Win+D: Windows would not draw it, so move it out of sight instead.
             form.BeginInvoke(new Action(delegate { if (form.WindowState == FormWindowState.Minimized) { form.Park(); Thread.Sleep(300); } }));
         };
@@ -441,6 +449,7 @@ static class Desktop
                     }
                     catch (Exception e) { Log("phone viewer could not start: " + e.Message); }
             }
+            share();
             bool busy = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
             bool hidden = (form.IsParked || form.WindowState == FormWindowState.Minimized) && Extras.MiniView;
             if (!hidden) dismissed = false;
@@ -673,7 +682,7 @@ static class Desktop
                     }));
                 }));
                 Sound.Receive(Log);
-                if (Extras.AgentMode) AddAgent(form);
+                if (Extras.AgentMode) AddAgent(form, rdp);
                 uint childId;
                 // A RunOnce entry is used by the next sign in, so only set it when this connect is one.
                 if (Extras.AgentMode && !Account.InUse && !(Native.WTSGetChildSessionId(out childId) && childId != uint.MaxValue)) Extras.ArmFastStart(true);
