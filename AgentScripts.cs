@@ -168,16 +168,33 @@ static partial class Agent
         return null;
     }
 
-    static Message Ran(string name, IList steps, Message with)
+    static Message Ran(string name, IList steps, Message with, Message success = null, bool saved = false)
     {
         var play = new Playing();
-        var failed = Play(steps, with, play, "");
+        string failed;
+        playing++;
+        try
+        {
+            failed = Play(steps, with, play, "");
+            // A script that ran to the end has only done so if what it was for is so.
+            if (failed == null && success != null)
+                try
+                {
+                    var test = new Message((Message)Fill(success, with));
+                    if (Text(test, "seconds") == "" && !test.ContainsKey("number")) test["seconds"] = 5;
+                    if (!Holds(test, play)) failed = "every step ran, but the success check did not pass";
+                }
+                catch (Exception e) { failed = "the success check could not be made: " + e.Message; }
+        }
+        finally { playing--; }
+        if (saved) Learned.Ran(Scripts, name, failed == null, play.Clock.Elapsed.TotalSeconds);
         string told = play.Told.Length > 8000 ? "...\n" + play.Told.ToString(play.Told.Length - 8000, 8000) : play.Told.ToString();
         string took = play.Done + " actions in " + play.Clock.Elapsed.TotalSeconds.ToString("0.0") + "s";
         if (failed == null) return new Message { { "text", "Ran " + name + ": " + took + ".\n" + told } };
         // a picture of where it went wrong, so the agent can carry on from there
         var seen = Perform(new Message { { "action", "screenshot" }, { "small", true } });
-        var answer = new Message { { "error", failed }, { "text", "After " + took + ".\n" + told } };
+        var answer = new Message { { "error", failed }, { "text", "After " + took + ".\n" + told
+            + (saved ? "Finish by hand, then mend it: script do: fix, name: " + name + ", step: the number that failed, steps: [what should be there]; or do it again and save with from: \"done\"." : "") } };
         if (seen.ContainsKey("png")) foreach (var key in new[] { "png", "width", "height" }) answer[key] = seen[key];
         return answer;
     }
@@ -247,6 +264,7 @@ static partial class Agent
         {
             if (todo == "list")
             {
+                var stats = Learned.All(Scripts);
                 var said = new StringBuilder();
                 foreach (var pair in BuiltIn) said.Append(pair.Key).Append(" (built in): ").Append(Text(Json().Deserialize<Message>(pair.Value), "about")).Append('\n');
                 if (Directory.Exists(Scripts))
@@ -256,7 +274,8 @@ static partial class Agent
                             var script = Json().Deserialize<Message>(File.ReadAllText(file));
                             var needs = List(script, "params");
                             said.Append(Path.GetFileNameWithoutExtension(file)).Append(": ").Append(Text(script, "about"))
-                                .Append(needs == null || needs.Count == 0 ? "" : " (with: " + string.Join(", ", needs.Cast<object>()) + ")").Append('\n');
+                                .Append(needs == null || needs.Count == 0 ? "" : " (with: " + string.Join(", ", needs.Cast<object>()) + ")")
+                                .Append(" [").Append(Learned.Said(stats.ContainsKey(Path.GetFileNameWithoutExtension(file)) ? stats[Path.GetFileNameWithoutExtension(file)] : null)).Append("]\n");
                         }
                         catch (Exception) { said.Append(Path.GetFileName(file)).Append(": cannot be read\n"); }
                 return new Message { { "text", said.ToString() } };
@@ -267,27 +286,63 @@ static partial class Agent
             if (todo == "delete")
             {
                 if (!File.Exists(path)) return Error("there is no saved script called " + key);
-                File.Delete(path);
+                File.Delete(path); Learned.Forget(Scripts, key);
                 return new Message { { "text", "Deleted " + key + "." } };
             }
             if (todo == "save")
             {
                 var steps = List(request, "steps");
-                if (steps == null || steps.Count == 0) return Error("save needs steps");
+                bool recorded = steps == null && Text(request, "from") != "";
+                if (recorded)
+                {
+                    // "done": everything since the last save. A number: only that many of the last steps.
+                    int last;
+                    var kept = int.TryParse(Text(request, "from"), out last) ? done.Skip(Math.Max(0, done.Count - last)).ToList() : done.ToList();
+                    if (kept.Any(s => s.ContainsKey("fragile"))) return Error("one of those steps clicked a control that has no name, so it cannot be repeated; give steps yourself");
+                    steps = kept.Cast<object>().ToList();
+                }
+                if (steps == null || steps.Count == 0) return Error("save needs steps, or from: \"done\" after doing the task");
                 if (HoldsPassword(steps)) return Error("scripts never hold passwords; leave that step out and use ask_user so the user signs in");
                 var needs = Regex.Matches(Json().Serialize(steps), @"\{([A-Za-z_][\w-]*)\}").Cast<Match>().Select(m => m.Groups[1].Value).Distinct().ToList();
-                var text = Json().Serialize(new Message { { "about", Text(request, "about") }, { "params", needs }, { "steps", steps } });
+                var script = new Message { { "about", Text(request, "about") }, { "params", needs }, { "app", AppOf(steps) }, { "steps", steps } };
+                if (request.ContainsKey("success") && request["success"] is Message) script["success"] = request["success"];
+                var text = Json().Serialize(script);
                 Directory.CreateDirectory(Scripts);
                 File.WriteAllText(path, text);
                 Trust(text);
-                return new Message { { "text", "Saved " + key + (needs.Count == 0 ? "" : " (with: " + string.Join(", ", needs) + ")") + ". Run it with do: run." } };
+                Learned.Forget(Scripts, key);
+                done.Clear();
+                var warn = new StringBuilder();
+                if (recorded && steps.OfType<Message>().Any(s => s.ContainsKey("x"))) warn.Append(" Some steps click a position, which breaks if the window moves or changes size: a name or picture is sturdier.");
+                if (!script.ContainsKey("success")) warn.Append(" Give success: {test} so that a run can tell whether it worked.");
+                return new Message { { "text", "Saved " + key + (needs.Count == 0 ? "" : " (with: " + string.Join(", ", needs) + ")") + ", " + steps.Count + " steps. Run it with do: run." + warn } };
             }
             if (todo == "run")
             {
                 var script = Load(key);
-                return Ran(key, List(script, "steps"), request.ContainsKey("with") ? request["with"] as Message : null);
+                return Ran(key, List(script, "steps"), request.ContainsKey("with") ? request["with"] as Message : null,
+                    script.ContainsKey("success") ? script["success"] as Message : null, File.Exists(path));
             }
-            return Error("do must be list, show, save, run or delete");
+            if (todo == "fix")
+            {
+                if (!File.Exists(path)) return Error("only a saved script can be mended; " + key + " is not one");
+                var script = Load(key);
+                var steps = List(script, "steps").Cast<object>().ToList();
+                var with = List(request, "steps");
+                if (with == null) return Error("give steps: what should be at that place (an empty list removes it)");
+                int at = Number(request, "step");
+                if (at < 1 || at > steps.Count + 1) return Error("step must be 1 to " + (steps.Count + 1));
+                if (at <= steps.Count) steps.RemoveAt(at - 1);
+                steps.InsertRange(at - 1, with.Cast<object>());
+                if (HoldsPassword(steps)) return Error("scripts never hold passwords");
+                script["steps"] = steps; script["app"] = AppOf(steps);
+                if (request.ContainsKey("success") && request["success"] is Message) script["success"] = request["success"];
+                var text = Json().Serialize(script);
+                File.WriteAllText(path, text);
+                Trust(text);
+                return new Message { { "text", "Mended " + key + ": it has " + steps.Count + " steps now. Run it to check." } };
+            }
+            return Error("do must be list, show, save, run, fix or delete");
         }
         catch (Exception e) { return Error(e.Message); }
     }
@@ -322,7 +377,15 @@ static partial class Agent
     }
 
     // One action, with saved pictures looked up on the way.
+    // Every action an agent takes goes through here, and is remembered for saving.
     static Message Perform(Message request)
+    {
+        var answer = Performed(request);
+        Note(request, answer);
+        return answer;
+    }
+
+    static Message Performed(Message request)
     {
         try
         {

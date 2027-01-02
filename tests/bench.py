@@ -710,6 +710,76 @@ def hearing(a):
             a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
 
 
+def close(a, title):
+    for line in a("list_windows").splitlines():
+        if title in line:
+            a("window", id=line.split("|")[0].strip(), do="close", screenshot=False)
+
+
+def learning(a):
+    """A task done by hand is saved without retyping, offered when its program opens, checked, counted and mended."""
+    a("script", do="delete", name="learned game")
+    a("open", target=TARGET, arguments="game")
+    a("click", name="Start new game")
+    a("wait_for", seen="Loading finished", seconds=10)
+    said = a("script", do="save", name="learned game", about="starts the game", success={"seen": "Loading finished"}, **{"from": "3"})
+    assert "3 steps" in said, said
+    close(a, "Box game")
+    said = a("script", do="run", name="learned game")
+    assert not a.error, said
+    close(a, "Box game")
+    said = a("open", target=TARGET, arguments="game")
+    assert "Saved scripts for target" in said and "learned game" in said and "worked 1 of 1" in said, said
+    close(a, "Box game")
+    a("script", do="fix", name="learned game", step=2, steps=[{"action": "click", "name": "No Such Button"}])
+    said = a("script", do="run", name="learned game")
+    assert a.error and "step 2" in said and "do: fix" in said, said
+    close(a, "Box game")
+    a("script", do="fix", name="learned game", step=2, steps=[{"action": "click", "name": "Quit to desktop"}])
+    a("script", do="fix", name="learned game", step=3, steps=[{"action": "wait_for", "window": "Box game"}])
+    said = a("script", do="run", name="learned game")
+    assert a.error and "success check" in said, said
+    assert "FAILED the last 2 times" in a("script", do="list")
+    close(a, "Box game")
+    a("script", do="fix", name="learned game", step=2, steps=[{"action": "click", "name": "Start new game"}])
+    a("script", do="fix", name="learned game", step=3, steps=[{"action": "wait_for", "seen": "Loading finished", "seconds": 10}])
+    said = a("script", do="run", name="learned game")
+    assert not a.error, said
+    close(a, "Box game")
+    a("script", do="delete", name="learned game")
+
+
+def learned_safely(a):
+    """A click by ref is saved by the control's name, and what was typed into a password box is not saved at all."""
+    s = a("read_screen")
+    a("click", ref=a.ref(s, "button", "Save"))
+    a("click", ref=a.ref(s, "edit", "password field"))
+    a("type", text="hunter2")
+    a("script", do="save", name="learned form", **{"from": "3"})
+    said = a("script", do="show", name="learned form")
+    assert '"Save"' in said and "hunter2" not in said and "Have the user type the password" in said, said
+    a("script", do="delete", name="learned form")
+
+
+def changed_content(a):
+    """The window stays put but what is at the spot changes after the agent looked: the click is refused once."""
+    a("open", target=TARGET, arguments="shift")
+    time.sleep(1)
+    a("screenshot")
+    s = a("read_screen", window="Box shift")
+    x, y = a.at(s, "Keep the file")
+    a("screenshot")
+    time.sleep(5)
+    said = a("click", x=x, y=y)
+    assert a.error and "has changed since you last looked" in said, said
+    assert state().get("shift") is None, "the click went through"
+    a("screenshot")
+    a("click", x=x, y=y)
+    assert not a.error, said
+    expect("shift", "Erase the file")
+    close(a, "Box shift")
+
+
 def press(button, shots):
     """Waits for Box's Allow/Deny window on your desktop and presses one of its buttons."""
     import ctypes
@@ -766,7 +836,7 @@ def real_popups(a):
     expect("sent", "asked first")
 
 
-TASKS = [stale_click, hearing, scripts, pictures, newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+TASKS = [learning, learned_safely, changed_content, stale_click, hearing, scripts, pictures, newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 
@@ -804,7 +874,7 @@ def main(names):
             task(a)
             outcome = "ok"
         except Exception as e:  # a failure is a finding, not a reason to stop
-            outcome = "FAIL " + str(e)[:900]
+            outcome = "FAIL " + str(e)[:1800]
         results.append((task.__name__, outcome, round(time.time() - begun, 1), a.calls, a.tokens))
         print("%-16s %6.1fs %3d calls %6d tokens  %s" % (task.__name__, results[-1][2], a.calls, a.tokens, outcome), flush=True)
         slowest = sorted(a.log, key=lambda r: -r[1])[:3]

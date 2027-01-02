@@ -24,6 +24,8 @@ static class Extras
     public static string TrustedScripts { get { return Get("TrustedScripts"); } set { Set("TrustedScripts", value); } }
     // The phone viewer: the hash of its key, empty when off.
     public static string Remote { get { return Get("Remote"); } set { Set("Remote", value); } }
+    // Whether the phone viewer may also answer Allow or Deny. Off until turned on.
+    public static bool RemoteApprove { get { return Get("RemoteApprove") == "1"; } set { Set("RemoteApprove", value ? "1" : ""); } }
     public static bool AgentNotices { get { return Get("AgentNotices") == "1"; } set { Set("AgentNotices", value ? "1" : ""); } }
     // The first-run guide: "" not decided yet, "off", or "on" with what has been done ("on copied shown").
     public static string Guide { get { return Get("Guide"); } set { Set("Guide", value); } }

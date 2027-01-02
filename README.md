@@ -56,11 +56,12 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 - Read a whole web page or document, including what is scrolled out of sight, and list its links.
 - Read text that is only a picture, as in games, images and videos, and click it. It uses the text recognition built into Windows, on your PC. It can misread small or unusual lettering.
 - Click words by name even when they are only a picture, and wait for words, a colour or a change to show on screen.
+- Learn a task: save what it just did as a script, get it offered when it opens that program or site again, prove each run with a success check, mend a step that breaks, and see run counts and times.
 - Save a task as a script and run it again in one call, with **if**, **repeat** and checks. Steps go through the same permissions and questions as single actions, and a script Box did not save asks you before its first run. Scripts live in the `scripts` folder next to Box and never hold passwords.
 - Listen to what Box plays: wait for a sound or for quiet, or save a few seconds as a WAV file.
 - Save a picture of an icon or game piece and find, click or wait for it. It has to be the same size and the right way up.
 - Keep short notes about a program or website, and get them back when it opens it (the `notes` folder next to Box).
-- Read recent Windows notifications, if you turn on **Let agents read notifications** (off). Under your own account that includes yours.
+- Read the notifications Windows has kept for the account, if you turn on **Let agents read notifications** (off). Under your own account that includes yours. Windows does not deliver new notifications inside the second desktop.
 - Open a page and get its text.
 - Flip Windows Settings switches, set the wallpaper or download a file. Downloading programs needs **Commands and files**.
 - List, install or remove apps. Installing and removing ask you first.
@@ -79,8 +80,8 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 - The agent can ask you a question, or ask you to sign in, in a small window on your desktop. Never type a password there.
 - Your own mouse stays where you put it while an agent works.
 - Agents cannot see or do anything while your PC is locked; Box tells them so.
-- A click by position is refused if another window has turned up at that spot since the agent last looked.
-- **Phone viewer** (off): watch Box from your phone or another computer, **Take over**, **Stop** and answer the agent's questions. No clicking or typing from there. It needs [Tailscale](https://tailscale.com) on both devices, listens on your Tailscale address only, and opens with a link that holds a secret key. Anyone who has the link and is on your tailnet can use it. It works while the Box window is open.
+- A click by position is refused if another window, or different content, has turned up at that spot since the agent last looked.
+- **Phone viewer** (off): watch Box from your phone or another computer, **Take over**, **Stop** and answer the agent's questions. No clicking or typing from there. **Allow or Deny from the phone** is a separate switch, off by default. It needs [Tailscale](https://tailscale.com) on both devices, listens on your Tailscale address only, and opens with a link that holds a secret key. Anyone who has the link and is on your tailnet can use it. It works while the Box window is open.
 - Replay pictures are kept small: the newest 200, at most 50 MB and a week old.
 - **Take over** pauses the agent until you click **Hand back**. Your clicks and typing in Box do not pause it by themselves. **Stop** in the title bar stops it.
 - **Ask before risky steps** (on): Allow or Deny before a delete, send, buy, install and the like. It goes by the button's name or the command, so it can miss things.

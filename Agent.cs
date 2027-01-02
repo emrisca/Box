@@ -133,7 +133,8 @@ static partial class Agent
         var screen = Agent.Desktop_();
         int px = (int)Math.Round(Number(m, x) / Scale()), py = (int)Math.Round(Number(m, y) / Scale());
         if (px < 0 || py < 0 || px >= screen.Width || py >= screen.Height) throw new ArgumentException("that position is outside the screen");
-        if (x == "x") Desk.MustBeAsSeen(new Point(px, py));
+        // (a step in the middle of a batch or script was planned before the screen changed, so only windows count there)
+        if (x == "x") Desk.MustBeAsSeen(new Point(px, py), Text(m, "brief") != "True" && Text(m, "action") == "click");
         string what = Text(m, "action") == "scroll" ? "Scrolling" : Text(m, "action") == "drag" ? "Dragging" : "Clicking";
         Pointer.Glide(new Point(px, py), Caption(m, what), Rectangle.Empty);
     }
@@ -153,8 +154,12 @@ static partial class Agent
         string action = Text(m, "action");
         // Whatever the agent is told next is what it acts on: note where the windows are when that is said.
         bool looked = Text(m, "quiet") != "True" && " screenshot read_screen read_text read_picture find_pictures list_windows click drag scroll type key open window arrange wait_for settings ".IndexOf(" " + action + " ") >= 0;
+        bool showed = " screenshot read_screen read_picture find_pictures ".IndexOf(" " + action + " ") >= 0;
+        bool acted = " click drag scroll type key open window arrange settings ".IndexOf(" " + action + " ") >= 0;
+        // an act that asks for a picture back has shown the agent the screen again
+        if (acted && Text(m, "screenshot") == "True") { acted = false; showed = true; }
         try { return DoIt(m, action); }
-        finally { if (looked) Desk.Remember(); }
+        finally { if (looked) Desk.Remember(showed, acted); }
     }
 
     static Message DoIt(Message m, string action)
@@ -182,11 +187,13 @@ static partial class Agent
             if (!still) moved = reader != null;
             else if (reader == null) { reader = new Thread(delegate() { early = Desk.Words(); }) { IsBackground = true }; reader.Start(); }
         });
-        else { Thread.Sleep(60); if (Desk.WindowsChanged(before)) Desk.Settle(); }
+        // A window that just opened is still sliding into place and may not take a click yet, even in a batch.
+        else { Thread.Sleep(60); if (Desk.WindowsChanged(before)) { Desk.Settle(); if (action == "open") Thread.Sleep(500); } }
         var changes = Desk.Changes(before, Desk.Look(), Scale());
         known = new System.Collections.Generic.HashSet<long>(Desk.Look().Windows.Keys);
         if (late != "") changes["text"] = changes["text"] + late;
         if (nothing != null) changes["text"] = nothing + "\n" + changes["text"];
+        foreach (var told in new[] { "named", "secret" }) if (answer.ContainsKey(told)) changes[told] = answer[told];
         if (action == "arrange") changes["text"] = answer["text"];
         else if (answer.ContainsKey("text")) changes["text"] = answer["text"] + "\n" + changes["text"];
         var after = tell ? Desk.Look() : null;
@@ -282,6 +289,7 @@ static partial class Agent
             case "write_file": Desk.WriteFile(Text(m, "path"), Text(m, "content"), Text(m, "append") == "True"); return done;
             case "click":
                 if (Text(m, "name") != "") m["ref"] = Desk.Named(Text(m, "name"), Text(m, "window"), Scale());
+                else if (Text(m, "ref") != "") done["named"] = Desk.Name(Text(m, "ref"));
                 Move(m, "x", "y");
                 string button = Text(m, "button");
                 int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
@@ -308,6 +316,7 @@ static partial class Agent
                 Mouse(Text(m, "sideways") == "True" ? 0x1000 : 0x800, Number(m, "amount") * 120);   // positive is up, or right
                 return done;
             case "type": Pointer.Say(Caption(m, "Typing")); var words = Text(m, "text");
+                if (Desk.SecretFocus()) done["secret"] = true;
                 var line = words.TrimEnd('\r', '\n');   // check the box before Enter sends it on its way
                 Type(line); Desk.Landed(line); Type(words.Substring(line.Length)); return done;
             case "key": Pointer.Say(Caption(m, "Pressing " + Text(m, "keys"))); Chord(Text(m, "keys"), Text(m, "hold") == "" ? 0 : Number(m, "hold")); return done;
@@ -456,12 +465,12 @@ static partial class Agent
             Tool("read_text", "The whole text of the page or document in a window, including what is scrolled out of sight: use it to read web pages. find: only lines containing this; separate several with |. links: true lists the links with their addresses instead. offset continues a long page.", "window?:string find?:string links?:boolean offset?:integer"),
             Tool("read_picture", "Read the text shown as pixels (games, images, videos, programs where read_screen finds nothing), each line with where to click it. Without window or a part it reads the window you are working in (in a browser, just the page). window: an id, taskbar or desktop; or x,y,width,height for part of the screen. Large or lone lettering can be missed in a big area: give a smaller one. pictures: saved picture names to locate instead of reading words. find: only lines containing this; separate several with |.", "window?:string x?:integer y?:integer width?:integer height?:integer find?:string pictures?:strings"),
             Tool("status", "Whether Box is running, what the user has allowed, the screen size and whether the helpers are current. Call it first, or when something is refused or missing.", ""),
-            Tool("script", "Saved scripts: run a task again in one call, with no looking in between. do: list, run (name, with: values for its {blanks}), save (name, steps, about), show or delete. Steps are those of the steps tool, plus: {action:\"if\",test:{..},then:[..],else:[..]}, {action:\"repeat\",times:5,until:{..},steps:[..]} (or while), {action:\"check\",test:{..},message:..}, {action:\"stop\"}, {action:\"run_script\",name:..}. A test is one of seen (words on screen), control (a control containing this text), window, color with x,y, picture, or number:{x,y,width,height} with at_least, at_most or is; not: true turns it round; seconds waits for it. A step with optional: true may fail; tell: true returns its text. After doing something that will come up again, save it as a script.", "do:string name?:string about?:string steps?:array with?:object"),
-            Tool("picture", "Save a small piece of the screen (an icon, a card corner, a game piece) under a name, to find later: click picture, wait_for picture, read_picture pictures: [names] lists where each shows. do: save (name, x, y, width, height), list or delete. Matching is at the same size, so it stops working if the window or zoom changes.", "do:string name?:string x?:integer y?:integer width?:integer height?:integer"),
+            Tool("script", "Saved scripts: run a task again in one call, with no looking in between. do: list (with how often each worked and how long it takes), run (name, with: values for its {blanks}), save (name, about, success, and either steps or from: \"done\" to keep what you just did by hand; a number keeps only that many last steps), fix (name, step, steps: replace a step that stopped working), show or delete. success is a test that holds only if the task really got done. Steps are those of the steps tool, plus: {action:\"if\",test:{..},then:[..],else:[..]}, {action:\"repeat\",times:5,until:{..},steps:[..]} (or while), {action:\"check\",test:{..},message:..}, {action:\"stop\"}, {action:\"run_script\",name:..}. A test is one of seen (words on screen), control (a control containing this text), window, color with x,y, picture, or number:{x,y,width,height} with at_least, at_most or is; not: true turns it round; seconds waits for it. A step with optional: true may fail; tell: true returns its text. After doing something that will come up again, save it as a script.", "do:string name?:string about?:string steps?:array with?:object success?:object from?:string step?:integer"),
+            Tool("picture", "Save a small piece of the screen (an icon, a card corner, a game piece) under a name, to find later: click picture, wait_for picture, read_picture pictures: [names] lists where each shows. do: save (name, x, y, width, height), list or delete. Matching is by shape and shade at the same size and angle: a black and a red card, or a differently tilted one, each need their own picture, and a change of window or zoom breaks it.", "do:string name?:string x?:integer y?:integer width?:integer height?:integer"),
             Tool("listen", "Listen to what Box is playing for a few seconds (up to 60): says whether there was sound. save: a name, to keep it as a WAV file in the drop box for the user.", "seconds?:integer save?:string"),
             Tool("ask_user", "Ask the user something and wait: a choice, a code, or for them to sign in inside Box (never ask for a password). choices: buttons to offer; without them they type an answer. If there is no answer yet, call again with wait: true.", "question?:string choices?:strings wait?:boolean"),
             Tool("notes", "Your own short notes about a program or website, kept between tasks. app alone reads them; add appends one. No app lists which exist. Record what would make next time faster; never passwords or personal details. open shows the notes for what it opens.", "app?:string add?:string"),
-            Tool("notifications", "Recent Windows notifications of the Box account, newest first. find filters. The user must allow it.", "find?:string"),
+            Tool("notifications", "Notifications Windows has kept for the Box account, newest first. Windows does not deliver new ones inside the second desktop, so do not wait on this for something that happens in Box; use wait_for. find filters. The user must allow it.", "find?:string"),
             Tool("write_result", "Save a text file for the user (.txt, .md, .csv or .json) in the drop box's out folder. Needs no permission. append: true adds to it.", "name:string text:string append?:boolean"),
             Tool("done", "Call once when the task you were given is finished: the user hears a chime and sees your message. failed: true if you could not finish it.", "message?:string failed?:boolean"),
             Tool("settings", "Read or set the switches on a Windows Settings page in one call. page: such as notifications, privacy-general, taskbar, personalization-start, search-permissions, gaming-gamebar. on and off: parts of switch names. Give neither to list them. Use this instead of clicking through Settings.", "page?:string on?:strings off?:strings"),
@@ -836,6 +845,8 @@ class AgentHost
             string target = Agent.Text(request, "target"), about = Agent.Text(request, "arguments").StartsWith("http") ? Agent.Text(request, "arguments") : target;
             string had = Notes.Read(NotesFolder, about);
             if (had != "") result["text"] = Agent.Text(result, "text") + "\nYour notes on " + Notes.Key(about) + ":\n" + had;
+            string scripts = Learned.For(ScriptsFolder, Notes.Key(about));
+            if (scripts != "") result["text"] = Agent.Text(result, "text") + "\n" + scripts;
         }
         if (!Extras.AgentReplay) return result;
         // The replay picture is made after answering, so the agent does not wait for it.
@@ -850,6 +861,7 @@ class AgentHost
         return result;
     }
 
+    string ScriptsFolder { get { return Path.Combine(Path.GetDirectoryName(log), "scripts"); } }
     string NotesFolder { get { return Path.Combine(Path.GetDirectoryName(log), "notes"); } }
 
     Question question;

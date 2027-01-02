@@ -374,7 +374,7 @@ static class Desktop
                     asked.TryGetValue("height", out v) ? Convert.ToInt32(v) : 0, bar);
             }));
         };
-        host.Confirm = delegate(string what) { return (bool)form.Invoke(new Func<bool>(delegate { return Risk.Ask(what); })); };
+        host.Confirm = delegate(string what) { return (bool)form.Invoke(new Func<bool>(delegate { return Risk.Ask(what, Extras.Remote != "" && Extras.RemoteApprove ? 90 : 60); })); };
         // While an agent is at work, its pointer moves must not drag yours along.
         PointerGuard.Hold = delegate { return !host.Paused && (DateTime.Now - host.LastUsed).TotalSeconds < 15; };
         var teach = new Pill(scale, 74);
@@ -421,7 +421,8 @@ static class Desktop
                                 bool working = DateTime.Now - host.LastUsed < TimeSpan.FromSeconds(10);
                                 return new System.Collections.Generic.Dictionary<string, object> {
                                     { "doing", host.Stopped ? "Agent stopped" : host.Paused ? "You have control" : working ? host.Doing : host.HasHands ? "Agent ready" : "Agent not ready" },
-                                    { "paused", host.Paused }, { "stopped", host.Stopped }, { "question", host.Asking }, { "choices", host.Offered } };
+                                    { "paused", host.Paused }, { "stopped", host.Stopped }, { "question", host.Asking }, { "choices", host.Offered },
+                                    { "confirm", Extras.RemoteApprove ? Risk.Waiting : "" }, { "waitingOnPc", !Extras.RemoteApprove && Risk.Waiting != "" } };
                             },
                             delegate(string what, string text)
                             {
@@ -429,6 +430,11 @@ static class Desktop
                                 else if (what == "handback") host.Paused = false;
                                 else if (what == "stop") { host.Stopped = true; host.Release(); }
                                 else if (what == "allow") host.Stopped = false;
+                                else if (what == "approve" || what == "deny")
+                                {
+                                    // only when the user has said this phone may answer, and only the question it was shown
+                                    if (Extras.RemoteApprove && text == Risk.Waiting && text != "") Risk.Decide(what == "approve");
+                                }
                                 else host.Reply(text);
                             });
                         Log("phone viewer on " + at);

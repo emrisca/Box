@@ -111,6 +111,16 @@ static class Risk
     public static bool Command(string command) { return Commands.IsMatch(command ?? ""); }
 
     // On your own desktop, where the agent cannot reach it. No answer in 60 seconds counts as Deny.
+    // The question on screen, so the phone viewer can show and answer it.
+    public static volatile string Waiting = "";
+    static Form waitingWindow;
+    public static void Decide(bool allow)
+    {
+        var w = waitingWindow;
+        try { if (w != null && w.IsHandleCreated) w.BeginInvoke(new Action(delegate { w.DialogResult = allow ? DialogResult.Yes : DialogResult.No; })); }
+        catch (InvalidOperationException) { }
+    }
+
     public static bool Ask(string what, int seconds = 60)
     {
         float scale; using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96;
@@ -127,8 +137,9 @@ static class Risk
             var late = new Timer { Interval = seconds * 1000 };
             late.Tick += delegate { ask.DialogResult = DialogResult.No; };
             late.Start();
+            Waiting = what.Length > 300 ? what.Substring(0, 300) + "..." : what; waitingWindow = ask;
             try { return ask.ShowDialog() == DialogResult.Yes; }
-            finally { late.Dispose(); }
+            finally { late.Dispose(); Waiting = ""; waitingWindow = null; }
         }
     }
 }

@@ -138,7 +138,7 @@ class RemoteView : IDisposable
         {
             var asked = new JavaScriptSerializer().Deserialize<Message>(Encoding.UTF8.GetString(body));
             string what = asked.ContainsKey("do") ? "" + asked["do"] : "";
-            if (" takeover handback stop allow answer ".IndexOf(" " + what + " ") < 0 || what == "") { Reply(stream, "400 Bad Request", "text/plain", new byte[0]); return; }
+            if (" takeover handback stop allow answer approve deny ".IndexOf(" " + what + " ") < 0 || what == "") { Reply(stream, "400 Bad Request", "text/plain", new byte[0]); return; }
             act(what, asked.ContainsKey("text") ? "" + asked["text"] : "");
             Reply(stream, "200 OK", "text/plain", new byte[0]);
             return;
@@ -162,6 +162,7 @@ button{font:inherit;padding:12px 16px;border-radius:8px;border:1px solid #333;ba
 small{color:#999}</style>
 <main><img id='shot' alt='The Box desktop'><div id='state'>Connecting</div>
 <div class='row'><button id='take'>Take over</button><button id='stop'>Stop</button></div>
+<div id='risk' style='display:none;border:1px solid #e05050;border-radius:8px;padding:12px;margin:12px 0'><b>The agent wants to do this. Allow it?</b><div id='what' style='margin:6px 0'></div><div class='row'><button id='deny'>Deny</button><button id='ok'>Allow</button></div></div>
 <div id='ask'><div id='question'></div><div id='choices' class='row' style='margin-top:8px'></div><small>Never type a password here.</small></div>
 <p><small>Watching only: clicking and typing happen on the PC.</small></p></main>
 <script>
@@ -170,9 +171,10 @@ const get=(p,o={})=>fetch(p,{...o,headers:{'X-Box-Key':key}});
 const send=(d,text)=>get('/act',{method:'POST',body:JSON.stringify({do:d,text})}).then(tick);
 $('take').onclick=()=>send(s.paused?'handback':'takeover');
 $('stop').onclick=()=>send(s.stopped?'allow':'stop');
+$('deny').onclick=()=>send('deny',s.confirm); $('ok').onclick=()=>send('approve',s.confirm);
 async function tick(){
  try{const r=await get('/state'); if(!r.ok){$('state').textContent=r.status==403?'This link is not valid any more. Make a new one on the PC.':await r.text();return}
-  s=await r.json(); $('state').textContent=s.doing; $('take').textContent=s.paused?'Hand back':'Take over'; $('stop').textContent=s.stopped?'Allow':'Stop';
+  s=await r.json(); $('state').textContent=s.waitingOnPc?'Waiting for an answer on the PC':s.doing; $('risk').style.display=s.confirm?'block':'none'; $('what').textContent=s.confirm||''; $('take').textContent=s.paused?'Hand back':'Take over'; $('stop').textContent=s.stopped?'Allow':'Stop';
   const q=s.question||''; $('ask').style.display=q?'block':'none';
   if(q!==shown){shown=q; $('question').textContent=q; const c=$('choices'); c.textContent='';
    if(s.choices&&s.choices.length) for(const w of s.choices){const b=document.createElement('button');b.textContent=w;b.onclick=()=>send('answer',w);c.append(b)}

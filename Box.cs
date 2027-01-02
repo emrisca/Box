@@ -328,7 +328,7 @@ class Home
             Elevate("all", false, delegate
             {
                 Settings.SetSound(false); Settings.Forget();
-                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.Remote = ""; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.DoneSound = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = ""; Extras.AgentNotices = false; Extras.Guide = "";
+                Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.Remote = ""; Extras.RemoteApprove = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.DoneSound = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = ""; Extras.AgentNotices = false; Extras.Guide = "";
             });
         };
 
@@ -481,7 +481,7 @@ class Home
         string picture = Extras.Picture;
         bool onTop = Extras.OnTop, updates = Extras.Updates;
         bool agent = Extras.AgentMode, others = Account.ForOthers;
-        string now = "" + Extras.Remote + RemoteView.Address() + Extras.Guide + Extras.AgentNotices + Extras.DoneSound + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + Account.Stale + saved + desktop + smooth + password + sound + hello + busy;
+        string now = "" + Extras.RemoteApprove + Extras.Remote + RemoteView.Address() + Extras.Guide + Extras.AgentNotices + Extras.DoneSound + Extras.AskSend + Extras.AgentResize + Extras.AgentCursor + Extras.AskFirst + Extras.MiniView + Extras.AgentShell + Extras.AgentStart + Extras.AgentReplay + page + agent + others + Account.Chosen + opens + onTop + picture + updates + account + separate + current + Account.Stale + saved + desktop + smooth + password + sound + hello + busy;
         if (now == drawn) return;   // redraw only on a change, so keyboard focus stays put
         drawn = now;
         rows.Children.Clear();
@@ -610,6 +610,12 @@ class Home
             }
             drawn = ""; Refresh();
         });
+        if (viewing)
+        {
+            bool approve = Extras.RemoteApprove;
+            Row("Allow or Deny from the phone", "Lets the phone viewer answer the questions about risky steps. Anyone holding your link could then allow them.", approve, approve ? "Turn off" : "Turn on", false,
+                delegate { Extras.RemoteApprove = !approve; drawn = ""; Refresh(); });
+        }
         Section("Permissions");
         Row("Ask before risky steps", "Asks you before an agent deletes, sends, buys, installs and the like. It can miss some.", ask, ask ? "Turn off" : "Turn on", false,
             delegate { Extras.AskFirst = !ask; drawn = ""; Refresh(); });
@@ -628,7 +634,7 @@ class Home
             delegate { Extras.AgentStart = !start; drawn = ""; Refresh(); });
         bool resize = Extras.AgentResize;
         bool notices = Extras.AgentNotices;
-        Row("Let agents read notifications", "Recent Windows notifications, which can hold messages and sign-in codes. Under your account that includes your own.", notices, notices ? "Turn off" : "Turn on", false,
+        Row("Let agents read notifications", "Notifications Windows has kept, which can hold messages and sign-in codes. Under your account that includes your own.", notices, notices ? "Turn off" : "Turn on", false,
             delegate { Extras.AgentNotices = !notices; drawn = ""; Refresh(); });
         Row("Let agents resize Box", "An agent may change the size of your Box window to fit programs on its desktop.", resize, resize ? "Turn off" : "Turn on", false,
             delegate { Extras.AgentResize = !resize; drawn = ""; Refresh(); });

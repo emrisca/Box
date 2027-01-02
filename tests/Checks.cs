@@ -24,6 +24,7 @@ static class Checks
         Commands();
         FreshAgent();
         ScriptsAndPictures();
+        Learning();
         Viewer();
         Sounds();
         NewThings();
@@ -35,6 +36,7 @@ static class Checks
             Player();
             Heard();
             Questions();
+            Decided();
             StartScreen();
         }
         Console.WriteLine(bad == 0 ? "ok   " + done + " checks" : bad + " of " + done + " checks failed");
@@ -184,6 +186,29 @@ static class Checks
         Check(stopped.Contains("ended"), "it can be stopped: " + stopped);
     }
 
+    static void Learning()
+    {
+        var steps = new object[] { new Dictionary<string, object> { { "action", "open" }, { "target", "librewolf" }, { "arguments", "https://www.example.org/form" } } };
+        Check(Agent.AppOf(steps) == "example.org", "a script belongs to the site it opens: " + Agent.AppOf(steps));
+        var folder = Path.Combine(Path.GetTempPath(), "boxlearn" + Guid.NewGuid().ToString("N"));
+        Learned.Ran(folder, "a", true, 20); Learned.Ran(folder, "a", true, 12); Learned.Ran(folder, "a", false, 3);
+        var said = Learned.Said(Learned.All(folder)["a"]);
+        Check(said == "worked 2 of 3, 12.0s (first 20.0s)", "runs are counted: " + said);
+        File.WriteAllText(Path.Combine(folder, "a.json"), "{\"about\":\"does it\",\"app\":\"example.org\",\"params\":[\"who\"],\"steps\":[]}");
+        var offered = Learned.For(folder, "example.org");
+        Check(offered.Contains("a (with: who): does it [worked 2 of 3") && Learned.For(folder, "other") == "", "and offered for that site: " + offered);
+        Directory.Delete(folder, true);
+        using (var one = new Bitmap(48, 48))
+        using (var two = new Bitmap(48, 48))
+        {
+            using (var g = Graphics.FromImage(one)) g.Clear(Color.SeaGreen);
+            using (var g = Graphics.FromImage(two)) g.Clear(Color.SeaGreen);
+            Check(Desk.Differing(one, two) == 0, "the same spot looks the same");
+            using (var g = Graphics.FromImage(two)) g.FillRectangle(Brushes.Firebrick, 0, 0, 48, 30);
+            Check(Desk.Differing(one, two) > 0.5, "a changed one does not: " + Desk.Differing(one, two));
+        }
+    }
+
     static void Sounds()
     {
         var audio = new byte[48000 * 8];
@@ -218,6 +243,7 @@ static class Checks
             Check(ask("GET", "/state", key, null).Item2.Contains("Agent ready") && ask("GET", "/picture", key, null).Item1 == 200, "state and picture with it");
             Check(ask("POST", "/act", key, "{\"do\":\"stop\"}").Item1 == 200 && ask("POST", "/act", key, "{\"do\":\"answer\",\"text\":\"Blue\"}").Item1 == 200 && string.Join("|", done) == "stop |answer Blue", "buttons and answers arrive: " + string.Join("|", done));
             Check(ask("POST", "/act", key, "{\"do\":\"click\"}").Item1 == 400 && ask("GET", "/nothing", key, null).Item1 == 404, "nothing else can be asked for");
+            Check(ask("POST", "/act", key, "{\"do\":\"approve\",\"text\":\"x\"}").Item1 == 200 && done[done.Count - 1] == "approve x", "an approval is passed on with the question it answers");
             for (int i = 0; i < 12; i++) ask("GET", "/state", "wrong", null);
             Check(ask("GET", "/state", key, null).Item1 == 429, "many wrong keys lock it for a minute");
         }
@@ -287,6 +313,17 @@ static class Checks
         var spots = Desk.Spots(lines, "start game");
         Check(spots.Count == 1 && spots[0].Box == new Rectangle(50, 0, 90, 20), "words inside a line are located");
         Check(Desk.Spots(lines, "tart").Count == 0 && Desk.Spots(lines, "").Count == 0, "parts of words do not count");
+    }
+
+    // The Allow or Deny window answered from elsewhere, as the phone does.
+    static void Decided()
+    {
+        foreach (bool allow in new[] { true, false })
+        {
+            var timer = new System.Threading.Timer(delegate { Risk.Decide(allow); }, null, 700, System.Threading.Timeout.Infinite);
+            Check(Risk.Ask("press \"Delete\"", 10) == allow && Risk.Waiting == "", "answered from the phone: " + allow);
+            timer.Dispose();
+        }
     }
 
     // The question window for real, answered by pressing its own button.

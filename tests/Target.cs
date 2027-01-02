@@ -129,6 +129,27 @@ static class Target
             Application.Run(keeper);
             return;
         }
+        if (args.Length > 0 && args[0] == "shift")   // content that changes inside a window that stays put
+        {
+            var shifting = new Form { Text = "Box shift", StartPosition = FormStartPosition.Manual, Location = new Point(40, 40), ClientSize = new Size(600, 400), BackColor = Color.White };
+            var spot = new Button { Text = "Keep the file", BackColor = Color.SeaGreen, ForeColor = Color.White, FlatStyle = FlatStyle.Flat }; spot.SetBounds(200, 150, 200, 80); shifting.Controls.Add(spot);
+            spot.Click += delegate { Set("shift", spot.Text); };
+            var wait = new Timer { Interval = 5000 };
+            wait.Tick += delegate { wait.Stop(); spot.Text = "Erase the file"; spot.BackColor = Color.Firebrick; };
+            shifting.Shown += delegate { wait.Start(); };
+            Application.Run(shifting);
+            return;
+        }
+        if (args.Length > 0 && args[0] == "toast")   // a notification from Windows
+        {
+            var icon = new NotifyIcon { Icon = SystemIcons.Information, Visible = true };
+            var quit = new Timer { Interval = 6000 };
+            quit.Tick += delegate { icon.Visible = false; Application.Exit(); };
+            quit.Start();
+            icon.ShowBalloonTip(5000, "Box bench", "Download finished " + args[1], ToolTipIcon.Info);
+            Application.Run();
+            return;
+        }
         if (args.Length > 0 && args[0] == "game")   // words and shapes that are only pixels
         {
             var game = new Form { Text = "Box game", StartPosition = FormStartPosition.Manual, Location = new Point(60, 60), ClientSize = new Size(600, 360), BackColor = Color.Black };
