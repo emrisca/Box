@@ -298,6 +298,7 @@ static partial class Agent
                 int down = button == "right" ? 8 : button == "middle" ? 32 : 2;
                 Pointer.Clicked();
                 var held = Text(m, "keys") == "" ? new System.Collections.Generic.List<Keys>() : Parse(Text(m, "keys"));
+                Nudge();
                 try
                 {
                     foreach (var k in held) Key((int)k, MapVirtualKey((int)k, 0), 0);
@@ -310,7 +311,7 @@ static partial class Agent
                 finally { foreach (var k in held) Key((int)k, MapVirtualKey((int)k, 0), 2); }
                 return done;
             case "drag":
-                Move(m, "x", "y"); Mouse(2, 0); Thread.Sleep(80);
+                Move(m, "x", "y"); Nudge(); Mouse(2, 0); Thread.Sleep(80);
                 Move(m, "to_x", "to_y"); Mouse(1, 0); Thread.Sleep(80); Mouse(4, 0);
                 return done;
             case "scroll":
@@ -358,6 +359,17 @@ static partial class Agent
     static void Put(Input input)
     {
         if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Input))) != 1) throw new Exception("Windows did not accept the input");
+    }
+
+    // Games such as Roblox take a pointer that was only placed as not having moved, and ignore the click: give
+    // them real movement, one pixel there and back.
+    static void Nudge()
+    {
+        foreach (int by in new[] { 1, -1 })
+        {
+            var i = new Input(); i.data.mouse.x = by; i.data.mouse.flags = 1; Put(i);
+            Thread.Sleep(15);
+        }
     }
 
     static void Mouse(int flags, int data) { var i = new Input(); i.data.mouse.flags = flags; i.data.mouse.data = data; Put(i); }
