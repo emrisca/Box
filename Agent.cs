@@ -192,6 +192,8 @@ static partial class Agent
         var changes = Desk.Changes(before, Desk.Look(), Scale());
         known = new System.Collections.Generic.HashSet<long>(Desk.Look().Windows.Keys);
         if (late != "") changes["text"] = changes["text"] + late;
+        // after opening something in a window already there (a new browser tab), say what is showing now
+        if (action == "open" && !changes["text"].ToString().Contains("In front:")) changes["text"] = changes["text"] + "\nIn front: " + Desk.FrontTitle();
         if (nothing != null) changes["text"] = nothing + "\n" + changes["text"];
         foreach (var told in new[] { "named", "secret" }) if (answer.ContainsKey(told)) changes[told] = answer[told];
         if (action == "arrange") changes["text"] = answer["text"];
