@@ -127,6 +127,13 @@ static partial class Agent
 
 static partial class Desk
 {
+    // False when what has the keyboard is a bare window or nothing at all, so typed text probably goes nowhere.
+    public static bool FieldFocused()
+    {
+        try { return Apart(delegate { var e = AutomationElement.FocusedElement; return e != null && e.Current.ControlType != ControlType.Window; }); }
+        catch (Exception) { return true; }   // cannot tell: say nothing
+    }
+
     public static bool SecretFocus()
     {
         try { return Apart(delegate

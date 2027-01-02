@@ -196,6 +196,7 @@ static partial class Agent
         if (action == "open" && !changes["text"].ToString().Contains("In front:")) changes["text"] = changes["text"] + "\nIn front: " + Desk.FrontTitle();
         if (nothing != null) changes["text"] = nothing + "\n" + changes["text"];
         foreach (var told in new[] { "named", "secret" }) if (answer.ContainsKey(told)) changes[told] = answer[told];
+        if (answer.ContainsKey("unfocused")) changes["text"] = changes["text"] + "\nNothing that takes text seemed to have the keyboard: unless this is a game, click the field and type again.";
         if (action == "arrange") changes["text"] = answer["text"];
         else if (answer.ContainsKey("text")) changes["text"] = answer["text"] + "\n" + changes["text"];
         var after = tell ? Desk.Look() : null;
@@ -319,6 +320,7 @@ static partial class Agent
                 return done;
             case "type": Pointer.Say(Caption(m, "Typing")); var words = Text(m, "text");
                 if (Desk.SecretFocus()) done["secret"] = true;
+                if (!Desk.FieldFocused()) done["unfocused"] = true;
                 var line = words.TrimEnd('\r', '\n');   // check the box before Enter sends it on its way
                 Type(line); Desk.Landed(line); Type(words.Substring(line.Length)); return done;
             case "key": Pointer.Say(Caption(m, "Pressing " + Text(m, "keys"))); Chord(Text(m, "keys"), Text(m, "hold") == "" ? 0 : Number(m, "hold")); return done;

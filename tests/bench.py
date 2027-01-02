@@ -780,6 +780,19 @@ def changed_content(a):
     close(a, "Box shift")
 
 
+def nowhere_to_type(a):
+    """Typing into a window with no text box says so."""
+    a("open", target=TARGET, arguments="beep")
+    said = a("type", text="lost words")
+    assert not a.error and "click the field" in said, said
+    close(a, "Box beep")
+    a("click", name="Secret")
+    s = a("read_screen")
+    a("click", ref=a.ref(s, "edit", "password field"))
+    said = a("type", text="x")
+    assert "click the field" not in said, said
+
+
 def press(button, shots):
     """Waits for Box's Allow/Deny window on your desktop and presses one of its buttons."""
     import ctypes
@@ -836,7 +849,7 @@ def real_popups(a):
     expect("sent", "asked first")
 
 
-TASKS = [learning, learned_safely, changed_content, stale_click, hearing, scripts, pictures, newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+TASKS = [nowhere_to_type, learning, learned_safely, changed_content, stale_click, hearing, scripts, pictures, newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 
