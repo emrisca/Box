@@ -58,6 +58,7 @@ The **Agent** tab lets an AI agent see and use the Box desktop while you keep us
 - Click words by name even when they are only a picture, and wait for words, a colour or a change to show on screen.
 - Learn a task: save what it just did as a script, get it offered when it opens that program or site again, prove each run with a success check, mend a step that breaks, and see run counts and times.
 - Save a task as a script and run it again in one call, with **if**, **repeat** and checks. Steps go through the same permissions and questions as single actions, and a script Box did not save asks you before its first run. Scripts live in the `scripts` folder next to Box and never hold passwords.
+- **Watch and react:** rules that run inside Box without the agent, such as clicking a popup away or clicking each newly shown number, for things too quick to look at. Small fixed places can be read cell by cell, and a font with awkward digits can be taught.
 - Listen to what Box plays: wait for a sound or for quiet, or save a few seconds as a WAV file.
 - Save a picture of an icon or game piece and find, click or wait for it. It has to be the same size and the right way up.
 - Keep short notes about a program or website, and get them back when it opens it (the `notes` folder next to Box).

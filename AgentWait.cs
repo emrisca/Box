@@ -78,6 +78,7 @@ static partial class Desk
                     }
                     if (there != gone) return found;
                 }
+                if (DateTime.Now >= until) break;   // one look was all that was asked for
                 Thread.Sleep(changed || color != "" ? 100 : template != null ? 200 : 400);
             }
             while (DateTime.Now < until);

@@ -357,7 +357,8 @@ static partial class Agent
             if (key == "") return Error("give name");
             var path = Path.Combine(Pictures, key + ".png");
             if (todo == "delete") { File.Delete(path); return new Message { { "text", "Deleted." } }; }
-            if (todo != "save") return Error("do must be save, list or delete");
+            if (todo == "learn") return LearnFont(request);
+            if (todo != "save") return Error("do must be save, learn, list or delete");
             var grab = new Message(request); grab["action"] = "grab";
             grab.Remove("do"); grab.Remove("name");
             var got = Ask(grab);
@@ -387,6 +388,13 @@ static partial class Agent
 
     static Message Performed(Message request)
     {
+        if (reacting) { request = new Message(request); request["fast"] = true; }
+        if (Text(request, "action") == "click" && request.ContainsKey("word")) return ClickWord(request);
+        if (Text(request, "action") == "read_picture" && Text(request, "font") != "")
+        {
+            try { request = new Message(request); request["samples"] = Samples(Text(request, "font")); }
+            catch (Exception e) { return Error(e.Message); }
+        }
         try
         {
             string action = Text(request, "action"), picture = Text(request, "picture");

@@ -89,7 +89,7 @@ static partial class Agent
 {
     // What this agent did, step by step, so that it can be saved without being typed out again.
     static readonly List<Message> done = new List<Message>();
-    static int playing;   // inside a script, whose steps are not new
+    [ThreadStatic] static int playing;   // inside a script or watch, whose steps are not new
 
     static void Note(Message request, Message answer)
     {

@@ -229,6 +229,7 @@ static partial class Desk
     // window: only that window. x, y, width, height: only that part, in screenshot pixels. find: only matching lines.
     public static Message ReadPicture(Message m, double scale)
     {
+        if (m.ContainsKey("cells")) return ReadCells(m, scale);
         var screen = new Rectangle(System.Drawing.Point.Empty, Agent.Desktop_().Size);
         var part = screen;
         if (Agent.Text(m, "window") == "" && Agent.Text(m, "width") == "") part = Rectangle.Intersect(screen, Looking());
@@ -258,6 +259,8 @@ static partial class Desk
                     lines = more;
                     break;
                 }
+            // one by one with words: lines run several things together, as in a grid of numbers
+            if (Agent.Text(m, "words") == "True") { var each = new List<Word>(); foreach (var l in lines) each.AddRange(l.Parts); lines = each; }
             foreach (var line in lines)
             {
                 if (wanted.Length > 0 && !Array.Exists(wanted, part1 => line.Text.IndexOf(part1.Trim(), StringComparison.OrdinalIgnoreCase) >= 0)) continue;
