@@ -25,6 +25,7 @@ static class Checks
         FreshAgent();
         ScriptsAndPictures();
         Learning();
+        Watches();
         Viewer();
         Sounds();
         NewThings();
@@ -207,6 +208,29 @@ static class Checks
             using (var g = Graphics.FromImage(two)) g.FillRectangle(Brushes.Firebrick, 0, 0, 48, 30);
             Check(Desk.Differing(one, two) > 0.5, "a changed one does not: " + Desk.Differing(one, two));
         }
+    }
+
+    static void Watches()
+    {
+        var fresh = new Agent.Fresh();
+        var start = DateTime.Now;
+        Check(string.Join(",", fresh.Of(new[] { "4", "17" }, start, 30)) == "4,17", "all is new at first");
+        Check(string.Join(",", fresh.Of(new[] { "17", "23" }, start.AddSeconds(5), 30)) == "23", "then only what turns up");
+        Check(string.Join(",", fresh.Of(new[] { "4" }, start.AddSeconds(60), 30)) == "4", "and again after staying away");
+        // shapes: two bars side by side spell what they were taught, whatever their size
+        Func<int, bool[,]> draw = size =>
+        {
+            var ink = new bool[size * 2, size * 2];
+            for (int y = size / 3; y < size * 3 / 2; y++) { ink[size / 2, y] = true; ink[size / 2 + 1, y] = true; }
+            for (int x = size; x < size * 3 / 2; x++) for (int y = size / 3; y < size / 3 + 3; y++) ink[x, y] = true;
+            for (int y = size / 3; y < size * 3 / 2; y++) ink[size * 3 / 2, y] = true;
+            return ink;
+        };
+        var shapes = Desk.Glyphs(draw(20));
+        Check(shapes.Count == 2, "two shapes are two characters: " + shapes.Count);
+        var samples = new List<Tuple<char, float[]>> { Tuple.Create('1', shapes[0]), Tuple.Create('7', shapes[1]) };
+        Check(Desk.Spell(Desk.Glyphs(draw(20)), samples) == "17", "and are read back");
+        Check(Desk.Spell(new List<float[]> { new float[217] }, samples) == "", "what is like nothing is not guessed");
     }
 
     static void Sounds()

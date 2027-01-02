@@ -793,6 +793,43 @@ def nowhere_to_type(a):
     assert "click the field" not in said, said
 
 
+def watching(a):
+    """Rules react on their own: a window that turns up is noticed, a word that appears there is clicked, and a
+    stop step ends the watch. Fixed places are read one by one."""
+    close(a, "Box surprise")   # one left by a run that failed would be the one found
+    a("open", target=TARGET, arguments="late")
+    s = a("read_screen", window="Box bench")
+    x, y = a.at(s, "Save")
+    area = {"x": 40, "y": 90, "width": 900, "height": 540}   # below the title, which holds the word too
+    rules = [
+        {"when": {"window": "Box surprise"}, "steps": [
+            {"action": "wait_for", "loaded": True, "seconds": 3},
+            {"action": "click", "word": "Surprise", "in": area},
+            {"action": "stop"}]},
+    ]
+    said = a("watch", do="start", name="bench surprise", rules=rules, seconds=40)
+    assert not a.error and "Watching" in said, said
+    for _ in range(30):
+        time.sleep(1)
+        said = a("watch", do="status")
+        if said.startswith("Ended"):
+            break
+    assert "a stop step" in said and "rules fired: 1: 1" in said, said
+    time.sleep(1)
+    expect("surprise", "clicked")
+    assert "bench surprise" in a("watch", do="list")
+    close(a, "Box surprise")   # it covers the form
+    time.sleep(0.5)
+    said = a("read_picture", cells=[[x - 24, y - 11, 48, 22]])
+    assert "Save" in said, said
+    said = a("watch", do="start", rules=[{"when": {"seen": "no such words"}, "steps": [{"action": "stop"}]}], seconds=60)
+    assert not a.error, said
+    said = a("watch", do="stop")
+    assert said.startswith("Ended (stopped)"), said
+    os.remove(os.path.join(os.path.dirname(EXE), "scripts", "watch", "bench surprise.json"))
+    close(a, "Box surprise")
+
+
 def press(button, shots):
     """Waits for Box's Allow/Deny window on your desktop and presses one of its buttons."""
     import ctypes
@@ -849,7 +886,7 @@ def real_popups(a):
     expect("sent", "asked first")
 
 
-TASKS = [nowhere_to_type, learning, learned_safely, changed_content, stale_click, hearing, scripts, pictures, newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
+TASKS = [watching, nowhere_to_type, learning, learned_safely, changed_content, stale_click, hearing, scripts, pictures, newcomer, game_words, asks_you, notes_and_notices, first_run_demo, read_pixels, frozen, gates, extras, form_tools, nine_clicks, direct_tools, whole_page, deliver_and_done, by_name, sends_ask_first, already_open, web_form, web_below_fold, keyboard_only, many_small_steps, latency, fill_form, typing, dropdown, long_list, tab_page, dialog, slow_load, slider, painted, context_menu,
          scrolled_button, password_hidden, stale_ref]
 
 

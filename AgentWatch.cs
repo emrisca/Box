@@ -76,6 +76,7 @@ static partial class Agent
             {
                 var answer = Performed(new Message { { "action", "click" }, { "x", place.Item2 }, { "y", place.Item3 }, { "brief", true } });
                 if (answer.ContainsKey("error")) return answer;
+                Thread.Sleep(70);   // a program can drop a click that follows another too closely
             }
             return new Message { { "text", "Clicked " + word + " in " + places.Count + " places." } };
         }
