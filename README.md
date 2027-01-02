@@ -35,7 +35,7 @@ Buttons marked **admin** show a Windows permission prompt. Each can be turned of
 
 The **Agent** tab lets an AI agent see and use the Box desktop while you keep using yours. It is off until you turn it on.
 
-1. Turn on **Agent mode** and pick the account Box signs in as.
+1. Turn on **Agent mode** and pick the account under **Box signs in as** on the front page.
 2. Click **Copy** under **Connect an agent** and paste it into your agent's MCP settings.
 3. Sign out of Box if it is running, then **Start Box**.
 
@@ -126,7 +126,7 @@ If the connection drops, Box says why and offers **Reconnect**. It reconnects by
 
 **Remember password** is optional. It saves your Windows password on your PC, encrypted for your account. Programs running as you could still decrypt it.
 
-**Second account** is optional. Box creates a standard Windows account with its own files and sign-ins, and you install your games again inside it. Right-click the row to remove the account and its files. It is separation, not a security boundary, and has not been tested on many PCs.
+**Second account** is optional. Box creates a standard Windows account with its own files and sign-ins, and you install your games again inside it. **Box signs in as** on the front page switches between your account and this one in one step: it signs the other one out (which closes what is open there) and starts Box again. Each account keeps its own saved password, if you choose to save one. **Remove** on the same row deletes the account and its files. It is separation, not a security boundary, and has not been tested on many PCs.
 
 ## Limits
 

@@ -352,12 +352,18 @@ static class Checks
         {
             Settings.SetSound(true); Check(Settings.Sound, "faster sound turns on");
             Settings.SetSound(false); Check(!Settings.Sound, "faster sound turns off");
-            Settings.Remember("PC\\dummy", "not a real password");
+            // made-up accounts, so a really saved password is never touched
+            Settings.Remember("PC\\boxcheck1", "not a real password");
+            Settings.Remember("PC\\boxcheck2", "another made up one");
             string who, what;
-            Check(Settings.Remembered && Settings.Recall(out who, out what) && who == "PC\\dummy" && what == "not a real password", "a saved sign-in comes back");
-            var stored = (byte[])Registry.CurrentUser.OpenSubKey(mine).GetValue("Password");
+            Check(Settings.Recall("boxcheck1", out who, out what) && who == "PC\\boxcheck1" && what == "not a real password"
+                && Settings.Recall("boxcheck2", out who, out what) && what == "another made up one", "each account keeps its own sign-in");
+            var stored = (byte[])Registry.CurrentUser.OpenSubKey(mine + @"\SignIns\boxcheck1").GetValue("Password");
             Check(!System.Text.Encoding.UTF8.GetString(stored).Contains("not a real"), "it is stored encrypted");
-            Settings.Forget(); Check(!Settings.Remembered, "Forget removes it");
+            Settings.Forget("boxcheck1");
+            Check(!Settings.RememberedFor("boxcheck1") && Settings.RememberedFor("boxcheck2"), "Forget removes only that one");
+            Settings.Forget("boxcheck2");
+            Check(Settings.Slot("MicrosoftAccount\\someone@example.com") == Environment.UserName, "a Microsoft account is yours");
         }
         finally
         {

@@ -573,7 +573,7 @@ static class Desktop
         string running = Account.SessionUser(), wanted = Account.Chosen ?? Environment.UserName;
         if (running != "" && !running.Equals(wanted, StringComparison.OrdinalIgnoreCase))
         {
-            Say("Box is still signed in as " + running + ". Use \"Sign out Box\" on the start screen, then start it again.");
+            Say("Box is still signed in as " + running + ". On Box's start screen, pick " + wanted + " under \"Box signs in as\" to switch.");
             return;
         }
         Application.EnableVisualStyles();
@@ -657,6 +657,8 @@ static class Desktop
                     if (closing) return;
                     string title, text;
                     Explain(reason, extended, signedIn, out title, out text);
+                    if (!signedIn && extended != 12 && extended != 2 && extended != 5)
+                        text = "Box tried to sign in as " + (Account.Chosen ?? Environment.UserName) + ". " + (!Account.InUse && Settings.AccountName.StartsWith("MicrosoftAccount") ? "Windows wants your Microsoft account password here. " : "") + text;
                     // 3/17 is what follows a crash of Windows' remote display driver (RdpIdd). The second desktop is
                     // still running, so go straight back, unless it happened less than a minute ago.
                     bool recover = signedIn && reason == 3 && extended == 17 && DateTime.Now - recovered > TimeSpan.FromMinutes(1);

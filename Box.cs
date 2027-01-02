@@ -50,26 +50,60 @@ static class Settings
     // Optional: the Windows password, so Box can sign in without asking. Encrypted by Windows (DPAPI) for this
     // account only, under HKCU\Software\Box. Programs running as this user could decrypt it.
     const string Saved = @"Software\Box";
-    public static bool Remembered { get { return Read(Registry.CurrentUser, Saved, "Password") != null; } }
+    // One saved sign-in for each account Box can use, so switching between them keeps both.
+    public static string Slot(string account)
+    {
+        if (account.StartsWith("MicrosoftAccount\\", StringComparison.OrdinalIgnoreCase)) return Environment.UserName;
+        return account.Substring(account.LastIndexOf('\\') + 1);
+    }
+    static string Current { get { return Account.Chosen ?? Environment.UserName; } }
+    const string Each = Saved + @"\SignIns\";
+
+    // Where that account's sign-in is kept: its own key, or the single one older versions wrote.
+    static string Kept(string slot)
+    {
+        if (Read(Registry.CurrentUser, Each + slot, "Password") != null) return Each + slot;
+        var old = Read(Registry.CurrentUser, Saved, "Account") as string;
+        return old != null && Slot(old).Equals(slot, StringComparison.OrdinalIgnoreCase) && Read(Registry.CurrentUser, Saved, "Password") != null ? Saved : null;
+    }
+
+    public static bool Remembered { get { return Kept(Current) != null; } }
+    public static bool RememberedFor(string slot) { return Kept(slot) != null; }
 
     public static void Remember(string account, string password)
     {
-        using (var k = Registry.CurrentUser.CreateSubKey(Saved))
+        Forget(Slot(account));
+        using (var k = Registry.CurrentUser.CreateSubKey(Each + Slot(account)))
         {
             k.SetValue("Account", account);
             k.SetValue("Password", ProtectedData.Protect(Encoding.UTF8.GetBytes(password), null, DataProtectionScope.CurrentUser), RegistryValueKind.Binary);
         }
     }
 
-    public static void Forget()
+    public static void Forget() { Forget(Current); }
+
+    public static void Forget(string slot)
     {
+        var where = Kept(slot);
+        if (where == Saved) using (var k = Registry.CurrentUser.CreateSubKey(Saved)) { k.DeleteValue("Password", false); k.DeleteValue("Account", false); }
+        Registry.CurrentUser.DeleteSubKeyTree(Each + slot, false);
+    }
+
+    public static void ForgetAll()
+    {
+        Registry.CurrentUser.DeleteSubKeyTree(Saved + @"\SignIns", false);
         using (var k = Registry.CurrentUser.CreateSubKey(Saved)) { k.DeleteValue("Password", false); k.DeleteValue("Account", false); }
     }
 
-    public static bool Recall(out string account, out string password)
+    public static bool Recall(out string account, out string password) { return Recall(Current, out account, out password); }
+
+    public static bool Recall(string slot, out string account, out string password)
     {
-        account = Read(Registry.CurrentUser, Saved, "Account") as string; password = null;
-        var sealedBytes = Read(Registry.CurrentUser, Saved, "Password") as byte[];
+        account = password = null;
+        var where = Kept(slot);
+        if (where == null) return false;
+        account = Read(Registry.CurrentUser, where, "Account") as string;
+        var sealedBytes = Read(Registry.CurrentUser, where, "Password") as byte[];
         if (account == null || sealedBytes == null) return false;
         try { password = Encoding.UTF8.GetString(ProtectedData.Unprotect(sealedBytes, null, DataProtectionScope.CurrentUser)); return true; }
         catch (CryptographicException) { return false; }
@@ -315,7 +349,13 @@ class Home
         ((Button)window.FindName("Close")).Click += delegate { window.Close(); };
         ((Button)window.FindName("Minimize")).Click += delegate { window.WindowState = WindowState.Minimized; };
 
-        start.Click += delegate { Process.Start(Process.GetCurrentProcess().MainModule.FileName, "open"); status.Text = "Opening Box. Sign in if Windows asks."; };
+        start.Click += delegate
+        {
+            // signed in as someone else: offer the switch instead of refusing
+            string running = Account.SessionUser(), wanted = Account.Chosen ?? Environment.UserName;
+            if (running != "" && !running.Equals(wanted, StringComparison.OrdinalIgnoreCase)) SwitchTo(Account.Chosen ?? "");
+            else StartBox();
+        };
         signOut.Click += delegate
         {
             if (MessageBox.Show("Sign out of Box? Programs running in it will close.", "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
@@ -327,7 +367,7 @@ class Home
             if (MessageBox.Show("Turn off the second desktop, smooth picture, sound helper and every option, and forget any saved password?\n\nThe password sign-in switch stays as it is; use its own button.", "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
             Elevate("all", false, delegate
             {
-                Settings.SetSound(false); Settings.Forget();
+                Settings.SetSound(false); Settings.ForgetAll();
                 Extras.Opens = ""; Quiet.Save(new System.Collections.Generic.Dictionary<string, string>()); Extras.AgentMode = false; Extras.Remote = ""; Extras.RemoteApprove = false; Extras.AgentShell = ""; Extras.AgentStart = false; Extras.AgentReplay = true; Extras.AskFirst = true; Extras.AskSend = true; Extras.DoneSound = true; Extras.MiniView = true; Extras.AgentCursor = true; Extras.AgentResize = false; Account.Choose(null); Extras.OnTop = false; Extras.Picture = ""; Extras.Updates = true; Extras.ThemeId = ""; Extras.AgentNotices = false; Extras.Guide = "";
             });
         };
@@ -378,6 +418,44 @@ class Home
     }
 
     // One elevated copy of Box per switch, so the start screen itself never runs as administrator.
+    void StartBox()
+    {
+        Process.Start(Process.GetCurrentProcess().MainModule.FileName, "open");
+        status.Text = Settings.Remembered ? "Opening Box." : Account.InUse ? "Opening Box. Type " + Account.Chosen + "'s password when Windows asks."
+            : "Opening Box. If Windows asks, type your " + (Settings.AccountName.StartsWith("MicrosoftAccount") ? "Microsoft account password, not your PIN." : "Windows password.");
+    }
+
+    // Changes which account Box uses, in one step: signs the other one out, then starts Box again. "" is you.
+    void SwitchTo(string who)
+    {
+        string name = who == "" ? Environment.UserName : who, running = Account.SessionUser();
+        if (running == "" || running.Equals(name, StringComparison.OrdinalIgnoreCase))
+        {
+            Account.Choose(who); drawn = ""; Refresh();
+            status.Text = "Box will sign in as " + name + ".";
+            return;
+        }
+        if (MessageBox.Show(window, "Switch Box to " + name + "?\n\nThis signs " + running + " out of Box, so the programs open there close. Save your work in Box first.",
+                "Box", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+        int result = Settings.SignOut();
+        if (result != 0) { status.Text = result == 2 ? "Cancelled. Box is still signed in as " + running + "." : "Windows could not sign " + running + " out."; return; }
+        Account.Choose(who); busy = true; drawn = ""; Refresh();
+        status.Text = "Signing " + running + " out...";
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            for (int i = 0; i < 100 && Account.SessionUser() != ""; i++) Thread.Sleep(200);
+            window.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                busy = false; drawn = ""; Refresh();
+                if (Account.SessionUser() != "") { status.Text = "Box is still signing out. Click Start Box in a moment."; return; }
+                // the old Box window only has "signed out" left to say, and would stop a new one from opening
+                foreach (var p in Process.GetProcessesByName("Box"))
+                    using (p) if (p.MainWindowTitle.StartsWith("Box  -")) try { p.Kill(); p.WaitForExit(3000); } catch (Exception) { }
+                if (Settings.Desktop) StartBox();
+            }));
+        });
+    }
+
     void Elevate(string what, bool on, Action then)
     {
         busy = true; drawn = ""; Refresh();
@@ -492,6 +570,13 @@ class Home
         if (page == 1) { Options(opens, onTop, picture, updates, separate); return; }
         if (page == 2) { AgentPage(agent, others); return; }
         if (page == 0 && Extras.Guide.StartsWith("on")) GuideRows(desktop, hello && !password, Extras.AgentMode);
+        var names = new System.Collections.Generic.List<string> { Environment.UserName + " (you)" };
+        var values = new System.Collections.Generic.List<Func<string>> { Fixed("") };
+        foreach (string other in Account.Others()) { names.Add(other); values.Add(Fixed(other)); }
+        if (names.Count > 1)
+            Choice("Box signs in as", (Account.Chosen == null ? "Your own account, files and sign-ins." : "That account's own files and sign-ins.")
+                    + (saved ? " Its password is saved." : " Windows asks for its password."),
+                Account.Chosen ?? Environment.UserName + " (you)", true, names.ToArray(), values.ToArray(), SwitchTo);
         Row("Second desktop", "Required. Lets Windows open the desktop that Box shows.", desktop, desktop ? "Turn off" : "Turn on", true,
             delegate { Elevate("desktop", !desktop, null); });
         Row("Smooth picture", "About 60 frames a second instead of 30.", smooth, smooth ? "Turn off" : "Turn on", true,
@@ -502,27 +587,16 @@ class Home
             delegate { if (saved) { Settings.Forget(); drawn = ""; status.Text = "Saved password removed."; Refresh(); } else AskPassword(); });
         Row("Second account", account == null ? "Optional. Box gets its own Windows account, files and sign-ins."
                 : !current ? "Box was updated. The copy " + account + " uses needs updating too."
-                : separate ? "Box signs in as " + account + ". Right-click to remove the account." : account + " exists. Box signs in as you. Right-click to remove it.",
-            separate, account == null ? "Set up" : !current ? "Update" : separate ? "Use mine" : "Use it", account == null || !current,
+                : account + " exists. Pick it above to use it.",
+            account == null ? (bool?)false : true, account == null ? "Set up" : !current ? "Update" : "Remove", true,
             delegate
             {
-                if (account == null) Elevate("account", true, delegate { Account.Use(true); });
-                else if (!current) UpdateHelpers();
-                else { Account.Use(Account.Chosen != account); drawn = ""; status.Text = "Sign out of Box before starting it again."; Refresh(); }
-            });
-        if (account != null)
-        {
-            var menu = Menu(null);
-            var item = Item("Remove " + account + " and its files");
-            item.Click += delegate
-            {
+                if (account == null) { Elevate("account", true, delegate { Account.Use(true); }); return; }
+                if (!current) { UpdateHelpers(); return; }
                 if (Account.SessionUser().Equals(account, StringComparison.OrdinalIgnoreCase)) { status.Text = "Sign out of Box first."; return; }
-                if (MessageBox.Show("Delete the account " + account + " and everything in it? This cannot be undone.", "Box", MessageBoxButton.OKCancel) == MessageBoxResult.OK)
-                    Elevate("account", false, delegate { Account.Use(false); });
-            };
-            menu.Items.Add(item);
-            ((FrameworkElement)rows.Children[rows.Children.Count - 1]).ContextMenu = menu;
-        }
+                if (MessageBox.Show("Delete the account " + account + " and everything in it? This cannot be undone.", "Box", MessageBoxButton.OKCancel, MessageBoxImage.Warning) == MessageBoxResult.OK)
+                    Elevate("account", false, delegate { Settings.Forget(account); Account.Use(false); });
+            });
         Row("Faster sound", "Starts a small helper each time Box signs in.", sound, sound ? "Turn off" : "Turn on", false,
             delegate { Settings.SetSound(!sound); drawn = ""; status.Text = sound ? "Sound helper off." : "Done. It starts at the next Box sign in."; Refresh(); });
     }
@@ -578,15 +652,6 @@ class Home
                 Extras.AgentMode = !agent; drawn = "";
                 status.Text = agent ? "Agent mode off." : "Agent mode on. Sign out of Box and start it again.";
                 Refresh();
-            });
-        var names = new System.Collections.Generic.List<string> { Environment.UserName + " (you)" };
-        var values = new System.Collections.Generic.List<Func<string>> { Fixed("") };
-        foreach (string other in Account.Others()) { names.Add(other); values.Add(Fixed(other)); }
-        Choice("Box signs in as", chosen == null ? "Your account: an agent can reach your files and saved sign-ins."
-                : "That account's files and sign-ins. You type its password when Box signs in.",
-            chosen ?? Environment.UserName + " (you)", true, names.ToArray(), values.ToArray(), delegate(string who)
-            {
-                Account.Choose(who); drawn = ""; status.Text = "Saved. Sign out of Box before starting it again."; Refresh();
             });
         if (chosen != null || others)
             Row("Helpers for other accounts", "Copies Box where " + (chosen ?? "other accounts") + " can run it. Needed for sound and Agent mode.", others,
